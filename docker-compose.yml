@@ -1,19 +1,26 @@
 services:
   monsterdrop:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://monster.megaluke.de}
+        NEXT_PUBLIC_DEFAULT_PLZ: ${NEXT_PUBLIC_DEFAULT_PLZ:-40547,40549}
     container_name: monsterdrop
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      # Matches megaluke-portfolio pattern (override via MONSTER_BIND_ADDR in Komodo / .env)
+      - "${MONSTER_BIND_ADDR:-127.0.0.1:3085}:3000"
     environment:
       - NODE_ENV=production
       - DATABASE_URL=file:/app/data/monster-tracker.db
-      - NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+      - NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL:-https://monster.megaluke.de}
+      - NEXT_PUBLIC_DEFAULT_PLZ=${NEXT_PUBLIC_DEFAULT_PLZ:-40547,40549}
       - DEFAULT_PLZ=${DEFAULT_PLZ:-40547,40549}
       - AUTO_SYNC_INTERVAL_MINUTES=${AUTO_SYNC_INTERVAL_MINUTES:-180}
       - SYNC_SECRET=${SYNC_SECRET:-}
       - RESEND_API_KEY=${RESEND_API_KEY:-}
-      - ALERT_FROM_EMAIL=${ALERT_FROM_EMAIL:-alerts@monsterdrop.de}
+      - ALERT_FROM_EMAIL=${ALERT_FROM_EMAIL:-alerts@megaluke.de}
     volumes:
       - monster_data:/app/data
     healthcheck:

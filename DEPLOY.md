@@ -1,60 +1,70 @@
-# Go-Live & Deployment Guide (MonsterDrop)
+# Deploying MonsterDrop (Komodo + Nginx Proxy Manager / Docker)
 
-MonsterDrop is built as a self-contained **Next.js standalone + SQLite** app with a built-in background scraper scheduler — no external database or cron server required.
+MonsterDrop runs as a self-contained **Next.js standalone + SQLite** container with a **built-in live auto-sync scheduler** — your live deals stay fresh automatically inside the running container without needing periodic Docker rebuilds, and your SQLite DB persists in the `monster_data` volume across updates.
 
-## Option 1: Self-Updating Docker Stack (GitHub Actions + GHCR + Watchtower) — Recommended
+---
 
-Every push to `main` automatically builds and publishes a fresh multi-arch Docker image to `ghcr.io/<your-user>/<your-repo>:latest`.
+## Option A: Komodo + Nginx Proxy Manager (Same Setup as `megaluke.de`)
 
-1. On your server, copy `docker-compose.prod.yml` and `.env.example` → `.env`:
-   ```bash
-   cp .env.example .env
-   nano .env
-   ```
-   Set:
-   - `GHCR_IMAGE=<your-github-username>/<repo-name>`
-   - `NEXT_PUBLIC_SITE_URL=https://deine-domain.de`
-   - `SYNC_SECRET=<random-secret>` (optional, protects manual `/api/sync`)
+### 1. DNS
+Create an `A` (and/or `AAAA`) DNS record pointing e.g. `monster.megaluke.de` to your server IP.
 
-2. Start the self-updating stack:
-   ```bash
-   docker compose -f docker-compose.prod.yml up -d
-   ```
-   Watchtower checks every 5 minutes for newly pushed images and restarts `monsterdrop` seamlessly while preserving your SQLite volume (`monster_data`).
+### 2. Create Stack in Komodo
+- **Name:** `monsterdrop`
+- **Server:** Select your Docker host
+- **Source:** Git Repo → `Luke1505/MonsterDrop` (branch `main`)
+- **Compose File:** `docker-compose.yml`
+- **Build:** Enable **Build** on deploy (`docker compose up -d --build`). BuildKit caches `/pnpm/store` and `/app/.next/cache`, so code-update rebuilds take ~5–10 seconds.
 
-3. Verify health:
-   ```bash
-   curl http://127.0.0.1:3000/api/health
-   ```
-   Expected: `{"status":"ok","db":"connected",...}`
+### 3. Environment Variables (in Komodo Stack)
+```env
+MONSTER_BIND_ADDR=0.0.0.0:3085
+NEXT_PUBLIC_SITE_URL=https://monster.megaluke.de
+NEXT_PUBLIC_DEFAULT_PLZ=40547,40549
+DEFAULT_PLZ=40547,40549
+AUTO_SYNC_INTERVAL_MINUTES=180
+# Optional:
+SYNC_SECRET=
+RESEND_API_KEY=
+ALERT_FROM_EMAIL=alerts@megaluke.de
+```
+*(If Nginx Proxy Manager runs on the same Docker host in host mode, keep `127.0.0.1:3085` or attach to NPM's external Docker network.)*
 
-4. Put **Caddy** in front for automatic HTTPS (see `Caddyfile.example`):
-   ```bash
-   sudo cp Caddyfile.example /etc/caddy/Caddyfile
-   sudo systemctl reload caddy
-   ```
+### 4. Auto-Updates on Every Push to `main`
+- Copy the **Stack Webhook URL** from Komodo.
+- In GitHub (`Luke1505/MonsterDrop → Settings → Webhooks → Add webhook`):
+  - **Payload URL:** Komodo Stack Webhook URL
+  - **Content type:** `application/json`
+  - **Events:** `Just the push event`
+- Every `git push` to `main` now rebuilds and restarts `monsterdrop` automatically (SQLite data in `monster_data` stays intact).
+- **Live deals & alerts:** No Komodo cron needed! MonsterDrop auto-syncs 5 seconds after container boot, whenever a visitor enters a new PLZ, every `AUTO_SYNC_INTERVAL_MINUTES` (default 180 min), and sends Sunday 18:00 digests automatically.
 
-## Option 2: Build Locally on VPS (`docker-compose.yml`)
+### 5. Nginx Proxy Manager
+- Add Proxy Host for `monster.megaluke.de` → Forward to `<DOCKER_HOST_IP>:3085` (or `monsterdrop:3000` on a shared Docker network).
+- Enable **SSL → Request Let's Encrypt Certificate**, **Force SSL**, and **HTTP/2 Support**.
+
+### 6. Show Live Link & Embed on `megaluke.de`
+Once `https://monster.megaluke.de` is live, add `"homepageUrl": "https://monster.megaluke.de"` (and optionally an `"iframe"` preview — `frame-ancestors 'self' https://megaluke.de` is already allowed in `next.config.ts`) to `.portfolio.json`. Your `megaluke-portfolio` 6-hour sync picks it up automatically!
+
+---
+
+## Option B: Prebuilt GHCR Image + Watchtower (`docker-compose.prod.yml`)
+
+If you prefer pulling prebuilt images from GitHub Actions (`ghcr.io`) instead of building on your server:
 
 ```bash
-docker compose up -d --build
+cp .env.example .env
+# Set GHCR_IMAGE=luke1505/monsterdrop and NEXT_PUBLIC_SITE_URL=https://monster.megaluke.de
+docker compose -f docker-compose.prod.yml up -d
 ```
 
-## Option 2: Coolify / Dokploy / Railway
+Watchtower checks `ghcr.io` every 5 minutes and automatically rolls out new pushes to `main`.
 
-- Point directly to this Git repository and select **Dockerfile** build mode.
-- Mount a persistent volume at `/app/data` (so SQLite survives redeploys).
-- Set `NEXT_PUBLIC_SITE_URL` and `DATABASE_URL=file:/app/data/monster-tracker.db`.
-- Set Healthcheck path to `/api/health`.
+---
 
-## How Automatic Sync Works in Production
+## Health Verification
 
-- Any 5-digit German PLZ entered by a visitor is stored in `tracked_plzs`.
-- If that PLZ hasn't been synced in the last 60 minutes, live offers are fetched immediately from **kaufDA**, **Marktguru**, and **Aktionspreis**.
-- The server's built-in scheduler (`src/instrumentation.ts`) refreshes all tracked PLZs every `AUTO_SYNC_INTERVAL_MINUTES` (default: 180 min) and dispatches matching price alerts (Discord, Telegram, Email, Browser Push).
-
-## Built-in Production Protections
-
-- Rate limiting on `POST /api/deals`, `POST /api/deals/[id]/vote`, `POST /api/alerts`, and `POST /api/sync`.
-- Security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`).
-- `robots.txt` & `sitemap.xml` generated automatically from `NEXT_PUBLIC_SITE_URL`.
+```bash
+curl http://127.0.0.1:3085/api/health
+```
+Expected: `{"status":"ok","db":"connected",...}`
