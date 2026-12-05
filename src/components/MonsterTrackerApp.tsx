@@ -196,7 +196,7 @@ export function MonsterTrackerApp({
         for (const alert of json.pendingBrowserAlerts) {
           new Notification("MonsterDrop Preisalarm", {
             body: alert.message || "Neues Monster Energy Angebot gefunden",
-            icon: "/icon.svg",
+            icon: "/icon-192.png",
           });
           ids.push(alert.id);
         }

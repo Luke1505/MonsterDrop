@@ -152,7 +152,7 @@ export function AlertsModal({
     const data = await res.json();
     if (rule.channel === "browser" && res.ok) {
       if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
-        new Notification("MONSTER//DROP (TEST)", { body: data.message, icon: "/icon.svg" });
+        new Notification("MonsterDrop (Test)", { body: data.message, icon: "/icon-192.png" });
       }
     }
     setFeedback({

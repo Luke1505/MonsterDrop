@@ -1,5 +1,5 @@
-const CACHE_NAME = "monsterdrop-v2";
-const STATIC_ASSETS = ["/", "/manifest.json", "/icon.svg"];
+const CACHE_NAME = "monsterdrop-v3";
+const STATIC_ASSETS = ["/", "/manifest.json", "/icon-192.png", "/favicon.ico"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

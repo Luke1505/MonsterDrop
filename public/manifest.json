@@ -1,17 +1,23 @@
 {
-  "name": "MONSTER//DROP — Monster Energy Preisvergleich DE",
-  "short_name": "MONSTER//DROP",
-  "description": "Live Monster Energy Angebote bei REWE, PENNY, Lidl, Kaufland, EDEKA, Netto & Co. — mit und ohne Händler-App.",
+  "name": "MonsterDrop — Monster Energy Angebote DE",
+  "short_name": "MonsterDrop",
+  "description": "Live Monster Energy Angebote bei REWE, PENNY, Lidl, Kaufland, EDEKA, Netto & Co. — klar getrennt nach Preis mit und ohne Supermarkt-App.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#080808",
-  "theme_color": "#080808",
+  "background_color": "#050505",
+  "theme_color": "#050505",
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]
