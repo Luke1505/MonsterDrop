@@ -1,0 +1,41 @@
+# Production self-updating stack:
+# 1) Pulls the latest image built by GitHub Actions from GHCR
+# 2) Watchtower checks every 5 minutes and automatically rolls out new pushes to `main`
+# 3) MonsterDrop's built-in scheduler refreshes live German supermarket deals automatically
+
+services:
+  monsterdrop:
+    image: ghcr.io/${GHCR_IMAGE:?Set GHCR_IMAGE=your-github-user/monster-tracker in .env}:latest
+    container_name: monsterdrop
+    restart: unless-stopped
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=file:/app/data/monster-tracker.db
+      - NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL:-https://monsterdrop.de}
+      - DEFAULT_PLZ=${DEFAULT_PLZ:-40547,40549}
+      - AUTO_SYNC_INTERVAL_MINUTES=${AUTO_SYNC_INTERVAL_MINUTES:-180}
+      - SYNC_SECRET=${SYNC_SECRET:-}
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - ALERT_FROM_EMAIL=${ALERT_FROM_EMAIL:-alerts@monsterdrop.de}
+    volumes:
+      - monster_data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  watchtower:
+    image: containrrr/watchtower:latest
+    container_name: monsterdrop-watchtower
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --label-enable --cleanup --interval 300
+
+volumes:
+  monster_data:

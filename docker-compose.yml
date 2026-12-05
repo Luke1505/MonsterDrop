@@ -1,0 +1,26 @@
+services:
+  monsterdrop:
+    build: .
+    container_name: monsterdrop
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=file:/app/data/monster-tracker.db
+      - NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+      - DEFAULT_PLZ=${DEFAULT_PLZ:-40547,40549}
+      - AUTO_SYNC_INTERVAL_MINUTES=${AUTO_SYNC_INTERVAL_MINUTES:-180}
+      - SYNC_SECRET=${SYNC_SECRET:-}
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - ALERT_FROM_EMAIL=${ALERT_FROM_EMAIL:-alerts@monsterdrop.de}
+    volumes:
+      - monster_data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  monster_data:

@@ -1,0 +1,153 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  computeDealMetrics,
+  getAldiRegionForPlz,
+  matchesPlzScope,
+} from "../pricing";
+import {
+  detectAppPricing,
+  detectPackAndVolume,
+  detectRetailerId,
+  isMonsterEnergyProduct,
+  toBerlinIsoDate,
+} from "../scrapers/parser";
+
+describe("pricing calculations", () => {
+  it("computes dual pricing correctly for no_app vs with_app modes", () => {
+    const deal = {
+      packSize: 1,
+      canVolumeMl: 500,
+      regularSalePrice: 0.99,
+      appPrice: 0.77,
+      uvpPrice: 1.59,
+      requiresApp: false,
+      appName: "REWE App",
+      pfandPerCan: 0.25,
+    };
+
+    const noApp = computeDealMetrics(deal, { appMode: "no_app" });
+    assert.equal(noApp.eligibleForMode, true);
+    assert.equal(noApp.effectivePerCan, 0.99);
+    assert.equal(noApp.usesApp, false);
+
+    const withApp = computeDealMetrics(deal, { appMode: "with_app" });
+    assert.equal(withApp.eligibleForMode, true);
+    assert.equal(withApp.effectivePerCan, 0.77);
+    assert.equal(withApp.usesApp, true);
+    assert.equal(withApp.appSavingsPerCan, 0.22);
+    assert.equal(withApp.rating.tier, "god");
+
+    // Owned apps filter: user only owns Lidl Plus -> falls back to regular 0.99
+    const wrongApp = computeDealMetrics(deal, {
+      appMode: "all",
+      ownedApps: ["Lidl Plus"],
+    });
+    assert.equal(wrongApp.effectivePerCan, 0.99);
+    assert.equal(wrongApp.usesApp, false);
+  });
+
+  it("excludes app-only deals in no_app mode", () => {
+    const appOnly = {
+      packSize: 1,
+      canVolumeMl: 500,
+      regularSalePrice: null,
+      appPrice: 0.88,
+      uvpPrice: 1.59,
+      requiresApp: true,
+      appName: "PENNY App",
+      pfandPerCan: 0.25,
+    };
+
+    const noApp = computeDealMetrics(appOnly, { appMode: "no_app" });
+    assert.equal(noApp.eligibleForMode, false);
+
+    const withApp = computeDealMetrics(appOnly, { appMode: "with_app" });
+    assert.equal(withApp.eligibleForMode, true);
+    assert.equal(withApp.effectivePerCan, 0.88);
+  });
+
+  it("calculates multipack per-can price and Pfand totals accurately", () => {
+    const tenPack = {
+      packSize: 10,
+      canVolumeMl: 500,
+      regularSalePrice: 8.89,
+      appPrice: null,
+      uvpPrice: 15.9,
+      requiresApp: false,
+      appName: null,
+      pfandPerCan: 0.25,
+    };
+
+    const m = computeDealMetrics(tenPack, { appMode: "all" });
+    assert.equal(m.effectivePerCan, 0.89);
+    assert.equal(m.pfandTotal, 2.5);
+    assert.equal(m.effectiveTotalWithPfand, 11.39);
+  });
+});
+
+describe("PLZ & regional matching", () => {
+  it("distinguishes ALDI Süd (Düsseldorf) vs ALDI Nord (Berlin)", () => {
+    assert.equal(getAldiRegionForPlz("40547"), "south");
+    assert.equal(getAldiRegionForPlz("40549"), "south");
+    assert.equal(getAldiRegionForPlz("10115"), "north");
+
+    assert.equal(matchesPlzScope("DE-SOUTH", "40547,40549"), true);
+    assert.equal(matchesPlzScope("DE-NORTH", "40547,40549"), false);
+    assert.equal(matchesPlzScope("DE", "40547,40549"), true);
+    assert.equal(matchesPlzScope("40547", "40547,40549"), true);
+    assert.equal(matchesPlzScope("10115", "40547,40549"), false);
+  });
+});
+
+describe("German grocery NLP parser", () => {
+  it("filters out non-energy Monster false positives", () => {
+    assert.equal(
+      isMonsterEnergyProduct("Monster Energy Drink", "0,5 l Dose zzgl. Pfand"),
+      true
+    );
+    assert.equal(
+      isMonsterEnergyProduct("Mattel Games Monster Truck Big Ricks", "Spielzeug"),
+      false
+    );
+    assert.equal(
+      isMonsterEnergyProduct("Monster Hunter Wilds", "PS5 Spiel"),
+      false
+    );
+  });
+
+  it("detects app-only and dual pricing conditions", () => {
+    const pennyApp = detectAppPricing("Nur mit PENNY App 0,88 €", "penny", 0.88, false);
+    assert.equal(pennyApp.requiresApp, true);
+    assert.equal(pennyApp.appName, "PENNY App");
+    assert.equal(pennyApp.appPrice, 0.88);
+    assert.equal(pennyApp.regularSalePrice, null);
+
+    const dual = detectAppPricing(
+      "Ohne App 0,99 €, mit Lidl Plus 0,75 €",
+      "lidl",
+      0.99,
+      false
+    );
+    assert.equal(dual.requiresApp, false);
+    assert.equal(dual.regularSalePrice, 0.99);
+    assert.equal(dual.appPrice, 0.75);
+    assert.equal(dual.appName, "Lidl Plus");
+  });
+
+  it("parses multipacks, Mega 553ml, retailers, and Berlin UTC rollover dates", () => {
+    assert.deepEqual(detectPackAndVolume("je 10 x 0,5 l zzgl. 2.50 Pfand"), {
+      packSize: 10,
+      canVolumeMl: 500,
+    });
+    assert.deepEqual(detectPackAndVolume("Monster Energy Mega 553 ml"), {
+      packSize: 1,
+      canVolumeMl: 553,
+    });
+    assert.equal(detectRetailerId("REWE Center"), "rewe");
+    assert.equal(detectRetailerId("trinkgut"), "trinkgut");
+
+    // 23:00 UTC in winter is 00:00 next day in Europe/Berlin (CET UTC+1)
+    assert.equal(toBerlinIsoDate("2026-12-06T23:00:00.000+0000"), "2026-12-07");
+  });
+});
