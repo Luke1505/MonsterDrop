@@ -5,13 +5,16 @@
   color-scheme: dark;
 }
 
-/* Dark Leaflet map polish */
+/* Dark Leaflet map polish (free OSM tiles styled dark — zero API keys) */
 .leaflet-container {
   background: #0d0d10;
   font-family: inherit;
 }
+.leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(88%) saturate(55%);
+}
 .leaflet-control-attribution {
-  background: rgba(12, 12, 15, 0.78) !important;
+  background: rgba(12, 12, 15, 0.82) !important;
   color: #71717a !important;
   font-size: 10px !important;
 }
@@ -27,8 +30,17 @@
   background-color: #24242a !important;
 }
 .monster-map-pin {
-  background: transparent;
-  border: none;
+  background: transparent !important;
+  border: none !important;
+  width: auto !important;
+  height: auto !important;
+}
+.monster-map-pin-inner {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
 }
 
 body {

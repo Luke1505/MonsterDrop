@@ -55,20 +55,29 @@ export function StoreMapView({
     [retailers]
   );
 
-  // Best active/upcoming deal per retailer
+  // Best deal per retailer (prioritize active TODAY deals over upcoming next-week deals)
+  const todayStr = new Date().toISOString().slice(0, 10);
   const bestDealByRetailer = useMemo(() => {
     const map = new Map<string, EnrichedDealDTO>();
     for (const d of deals) {
       const existing = map.get(d.retailerId);
-      if (
-        !existing ||
+      if (!existing) {
+        map.set(d.retailerId, d);
+        continue;
+      }
+      const dToday = d.validFrom <= todayStr;
+      const eToday = existing.validFrom <= todayStr;
+      if (dToday && !eToday) {
+        map.set(d.retailerId, d);
+      } else if (
+        dToday === eToday &&
         (d.metrics.effectivePerCan ?? 99) < (existing.metrics.effectivePerCan ?? 99)
       ) {
         map.set(d.retailerId, d);
       }
     }
     return map;
-  }, [deals]);
+  }, [deals, todayStr]);
 
   // Fetch nearby stores via OpenStreetMap / Overpass cached endpoint
   useEffect(() => {
@@ -105,7 +114,6 @@ export function StoreMapView({
   }, [stores, onlyWithDeals, bestDealByRetailer]);
 
   const pfandAdd = includePfand ? 0.25 : 0;
-  const todayStr = new Date().toISOString().slice(0, 10);
 
   // Initialize & update Leaflet dark map client-side
   useEffect(() => {
@@ -123,13 +131,10 @@ export function StoreMapView({
           attributionControl: true,
         });
 
-        L.tileLayer(
-          "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-          {
-            attribution: "&copy; OpenStreetMap &copy; CARTO",
-            maxZoom: 19,
-          }
-        ).addTo(map);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "&copy; OpenStreetMap contributors",
+          maxZoom: 19,
+        }).addTo(map);
 
         mapInstanceRef.current = map;
         markersLayerRef.current = L.layerGroup().addTo(map);
@@ -161,21 +166,24 @@ export function StoreMapView({
         let badgeHtml = "";
         if (deal && deal.metrics.effectivePerCan != null) {
           const priceStr = formatEuro(deal.metrics.effectivePerCan + pfandAdd);
-          const bg = isUpcoming ? "#0ea5e9" : "#a3e635";
+          const bg = isUpcoming ? "#38bdf8" : "#a3e635";
           const fg = "#050505";
-          badgeHtml = `<div style="background:${bg};color:${fg};font-weight:800;font-size:11px;padding:3px 8px;border-radius:999px;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.55);border:${isSelected ? "2px solid #fff" : "1.5px solid #050505"};">${retailer?.name || store.name} · ${priceStr}</div>`;
+          badgeHtml = `<div class="monster-map-pin-inner" style="background:${bg};color:${fg};font-weight:800;font-size:11px;line-height:1;padding:5px 10px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,0.65);border:${isSelected ? "2px solid #ffffff" : "1.5px solid #050505"};">${retailer?.name || store.name} · ${priceStr}</div>`;
         } else {
-          badgeHtml = `<div style="background:#1c1c20;color:#d4d4d8;font-weight:700;font-size:10px;padding:2px 7px;border-radius:999px;white-space:nowrap;border:${isSelected ? "2px solid #a3e635" : "1px solid rgba(255,255,255,0.16)"};box-shadow:0 2px 8px rgba(0,0,0,0.5);">${retailer?.name || store.name}</div>`;
+          badgeHtml = `<div class="monster-map-pin-inner" style="background:#18181c;color:#e4e4e7;font-weight:700;font-size:10px;line-height:1;padding:4px 8px;border-radius:999px;border:${isSelected ? "2px solid #a3e635" : "1px solid rgba(255,255,255,0.18)"};box-shadow:0 3px 10px rgba(0,0,0,0.55);">${retailer?.name || store.name}</div>`;
         }
 
         const icon = L.divIcon({
           className: "monster-map-pin",
           html: badgeHtml,
-          iconSize: [0, 0],
-          iconAnchor: [40, 12],
+          iconSize: undefined,
+          iconAnchor: [0, 0],
         });
 
-        const marker = L.marker([store.lat, store.lon], { icon }).addTo(layer);
+        const marker = L.marker([store.lat, store.lon], {
+          icon,
+          zIndexOffset: deal ? (isSelected ? 1000 : 500) : isSelected ? 400 : 0,
+        }).addTo(layer);
         marker.on("click", () => {
           setSelectedStoreId(store.id);
         });
@@ -311,7 +319,7 @@ export function StoreMapView({
                       </div>
                     </div>
 
-                    <div className="shrink-0 text-right">
+                    <div className="flex shrink-0 flex-col items-end gap-1.5 text-right">
                       {deal && deal.metrics.effectivePerCan != null ? (
                         <div>
                           <div
@@ -338,7 +346,7 @@ export function StoreMapView({
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
-                        className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-white/[0.08] px-2.5 py-1 text-[10px] font-semibold text-zinc-200 hover:bg-white hover:text-black"
+                        className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] px-2.5 py-1 text-[10px] font-semibold text-zinc-200 hover:bg-white hover:text-black"
                       >
                         <Navigation className="h-2.5 w-2.5" />
                         Route
