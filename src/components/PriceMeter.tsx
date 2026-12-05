@@ -9,7 +9,8 @@ interface PriceMeterProps {
 
 /**
  * Compact benchmark scale showing where a deal sits between
- * historic German low (~0,69 €) and standard UVP (~1,59 €).
+ * historic German low (~0,69 €) and standard UVP (~1,59 €),
+ * with mathematically aligned tick markers.
  */
 export function PriceMeter({
   pricePerCanExPfand,
@@ -17,8 +18,10 @@ export function PriceMeter({
 }: PriceMeterProps) {
   const min = 0.69;
   const max = Math.max(1.59, uvpPerCan);
+  const span = Math.max(0.01, max - min);
   const clamped = Math.min(max, Math.max(min, pricePerCanExPfand));
-  const pct = ((clamped - min) / (max - min)) * 100;
+  const pct = ((clamped - min) / span) * 100;
+  const goodPct = ((0.88 - min) / span) * 100;
 
   let verdict = "Normalpreis";
   let verdictColor = "text-zinc-400";
@@ -44,16 +47,27 @@ export function PriceMeter({
       </div>
 
       <div className="relative mt-3 h-1.5 w-full rounded-full bg-gradient-to-r from-[#a3e635] via-amber-400/80 to-zinc-600">
+        {/* Accurate tick mark at 0,88 € */}
+        <span
+          className="absolute top-1/2 h-3 w-0.5 -translate-y-1/2 bg-white/30"
+          style={{ left: `${goodPct}%` }}
+        />
+        {/* Current deal marker */}
         <span
           className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#0d0d0f] bg-white shadow-md"
           style={{ left: `${pct}%` }}
         />
       </div>
 
-      <div className="mt-2 flex items-center justify-between text-[10px] text-zinc-500 tabular-nums">
-        <span>0,69 € Tief</span>
-        <span>0,88 € Gut</span>
-        <span>{formatEuro(max)} UVP</span>
+      <div className="relative mt-2 h-4 text-[10px] text-zinc-500 tabular-nums">
+        <span className="absolute left-0">0,69 € Tief</span>
+        <span
+          className="absolute -translate-x-1/2 text-zinc-400"
+          style={{ left: `${goodPct}%` }}
+        >
+          0,88 €
+        </span>
+        <span className="absolute right-0">{formatEuro(max)} UVP</span>
       </div>
     </div>
   );

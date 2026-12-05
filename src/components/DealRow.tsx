@@ -76,12 +76,18 @@ export function DealRow({
     `${retailer.name} ${primaryPlz === "DE" ? "Deutschland" : primaryPlz}`
   )}`;
 
-  const unitExPfand = metrics.effectivePerCan ?? 0;
-  const goodsTotal = unitExPfand * calcQty;
-  const pfandSum = deal.pfandPerCan * calcQty;
-  const checkoutTotal = goodsTotal + pfandSum;
+  const exactPerCanExPfand =
+    metrics.effectiveTotal != null
+      ? metrics.effectiveTotal / Math.max(1, deal.packSize || 1)
+      : (metrics.effectivePerCan ?? 0);
+  const goodsTotal = Math.round(exactPerCanExPfand * calcQty * 100) / 100;
+  const pfandSum = Math.round(deal.pfandPerCan * calcQty * 100) / 100;
+  const checkoutTotal = Math.round((goodsTotal + pfandSum) * 100) / 100;
   const uvpPerCan = (deal.uvpPrice ?? 1.59 * deal.packSize) / deal.packSize;
-  const savedVsUvp = Math.max(0, (uvpPerCan - unitExPfand) * calcQty);
+  const savedVsUvp = Math.max(
+    0,
+    Math.round((uvpPerCan * calcQty - goodsTotal) * 100) / 100
+  );
 
   const specificFlavors = deal.flavorSlugs
     .filter((s) => s !== "all-varieties")
@@ -146,7 +152,7 @@ export function DealRow({
               setExpanded((v) => !v);
             }
           }}
-          className="cursor-pointer p-5"
+          className="cursor-pointer p-5 focus:outline-none focus-visible:ring-1 focus-visible:ring-white/25"
         >
           {/* Top Row: Real StoreLogo + Name + Validity + Bookmark */}
           <div className="flex items-center justify-between gap-2">
@@ -301,55 +307,38 @@ export function DealRow({
           </div>
         </div>
 
-        {/* Expandable Details + PriceMeter + Vorrat Calculator */}
+      {/* Expandable Details + PriceMeter + Vorrat Calculator */}
         {expanded && (
-          <div className="space-y-3.5 bg-[#0d0d0f] px-5 py-4">
-            {(deal.description || deal.imageUrl) && (
-              <div className="flex items-start gap-3.5">
-                {deal.imageUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setLightboxOpen(true)}
-                    title="Prospekt-Ausschnitt vergrößern"
-                    className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-white p-1 transition-transform hover:scale-105"
-                  >
-                    <img
-                      src={deal.imageUrl}
-                      alt={`${deal.title} bei ${retailer.name}`}
-                      loading="lazy"
-                      className="h-full w-full object-contain"
-                    />
-                  </button>
+          <div className="space-y-3.5 border-t border-white/[0.06] bg-[#0d0d0f] px-5 py-4">
+            {(deal.description || deal.appCondition || ((deal.requiresApp || deal.appPrice != null) && appGuide)) && (
+              <div className="space-y-2">
+                {deal.description && (
+                  <p className="text-xs leading-relaxed text-zinc-400">
+                    {deal.description}
+                  </p>
                 )}
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  {deal.description && (
-                    <p className="text-xs leading-relaxed text-zinc-400">
-                      {deal.description}
-                    </p>
-                  )}
-                  {deal.appCondition && (
-                    <p className="rounded-xl bg-amber-400/10 px-2.5 py-1.5 text-xs text-amber-200">
-                      <strong>App-Hinweis:</strong> {deal.appCondition}
-                    </p>
-                  )}
-                  {(deal.requiresApp || deal.appPrice != null) && appGuide && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/[0.04] px-3 py-2 text-xs text-zinc-300">
-                      <span>
-                        <strong className="text-white">{appGuide.appName}:</strong>{" "}
-                        {appGuide.howToUse}
-                      </span>
-                      <a
-                        href={appGuide.officialUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#a3e635] hover:underline"
-                      >
-                        App öffnen
-                        <ArrowUpRight className="h-3 w-3" />
-                      </a>
-                    </div>
-                  )}
-                </div>
+                {deal.appCondition && (
+                  <p className="rounded-xl bg-amber-400/10 px-2.5 py-1.5 text-xs text-amber-200">
+                    <strong>App-Hinweis:</strong> {deal.appCondition}
+                  </p>
+                )}
+                {(deal.requiresApp || deal.appPrice != null) && appGuide && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/[0.04] px-3 py-2 text-xs text-zinc-300">
+                    <span>
+                      <strong className="text-white">{appGuide.appName}:</strong>{" "}
+                      {appGuide.howToUse}
+                    </span>
+                    <a
+                      href={appGuide.officialUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#a3e635] hover:underline"
+                    >
+                      App öffnen
+                      <ArrowUpRight className="h-3 w-3" />
+                    </a>
+                  </div>
+                )}
               </div>
             )}
 
