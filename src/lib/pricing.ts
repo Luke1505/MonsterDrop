@@ -202,6 +202,36 @@ export function getAldiRegionForPlz(plz: string): "south" | "north" | "unknown" 
   return ALDI_SOUTH_PREFIXES.has(prefix2) ? "south" : "north";
 }
 
+const KNOWN_PLZ_NAMES: Record<string, string> = {
+  "40547": "Düsseldorf-Lörick",
+  "40549": "Düsseldorf-Heerdt",
+  "40545": "Düsseldorf-Oberkassel",
+  "40210": "Düsseldorf-Mitte",
+  "40211": "Düsseldorf-Stadtmitte",
+  "40213": "Düsseldorf-Altstadt",
+  "40217": "Düsseldorf-Bilk",
+  "40223": "Düsseldorf-Bilk",
+  "40227": "Düsseldorf-Oberbilk",
+  "40233": "Düsseldorf-Flingern",
+  "40476": "Düsseldorf-Derendorf",
+  "40477": "Düsseldorf-Pempelfort",
+  "50667": "Köln",
+  "50674": "Köln",
+  "10115": "Berlin-Mitte",
+  "10117": "Berlin",
+  "80331": "München",
+  "20095": "Hamburg",
+  "60311": "Frankfurt",
+  "70173": "Stuttgart",
+  "44135": "Dortmund",
+  "45127": "Essen",
+  "04109": "Leipzig",
+  "01067": "Dresden",
+  "30159": "Hannover",
+  "28195": "Bremen",
+  "90402": "Nürnberg",
+};
+
 export function getPlzRegionLabel(plz: string): string {
   const clean = plz.trim();
   if (!clean || clean.toUpperCase() === "DE") return "Deutschlandweit";
@@ -213,22 +243,40 @@ export function getPlzRegionLabel(plz: string): string {
   const firstPlz = parts[0] || clean;
   if (!/^\d{5}$/.test(firstPlz)) return `PLZ ${clean}`;
 
+  const aldi = getAldiRegionForPlz(firstPlz) === "south" ? "ALDI SÜD" : "ALDI Nord";
+
+  // Check exact known city/district labels first
+  const knownNames = parts.map((p) => KNOWN_PLZ_NAMES[p]).filter(Boolean);
+  if (knownNames.length > 0) {
+    // Collapse "Düsseldorf-Lörick" + "Düsseldorf-Heerdt" -> "Düsseldorf (40547, 40549)"
+    const prefixes = knownNames.map((n) => n.split("-")[0]);
+    const sameCity = prefixes.every((c) => c === prefixes[0]);
+    if (sameCity && parts.length > 1) {
+      const districts = knownNames
+        .map((n) => n.split("-")[1])
+        .filter(Boolean)
+        .join(" & ");
+      return districts
+        ? `${prefixes[0]}-${districts} (${parts.join(", ")}) · ${aldi}`
+        : `${prefixes[0]} (${parts.join(", ")}) · ${aldi}`;
+    }
+    return `${knownNames[0]} (${parts.join(", ")}) · ${aldi}`;
+  }
+
   const first = firstPlz[0];
   const areaMap: Record<string, string> = {
-    "0": "Sachsen / Thüringen / Brandenburg",
-    "1": "Berlin / Brandenburg / MV",
+    "0": "Sachsen / Thüringen",
+    "1": "Berlin / Brandenburg",
     "2": "Hamburg / Norddeutschland",
-    "3": "Niedersachsen / Hessen-Nord",
-    "4": "NRW (Ruhr / Rheinland)",
+    "3": "Niedersachsen / Hessen",
+    "4": "NRW",
     "5": "NRW / Rheinland-Pfalz",
-    "6": "Hessen / Saarland / Rhein-Main",
+    "6": "Rhein-Main / Hessen",
     "7": "Baden-Württemberg",
-    "8": "Bayern (Süd / München)",
-    "9": "Franken / Ostbayern / Thüringen",
+    "8": "Bayern",
+    "9": "Franken / Ostbayern",
   };
-  const aldi = getAldiRegionForPlz(firstPlz) === "south" ? "ALDI SÜD" : "ALDI Nord";
-  const displayPlz = parts.join(", ");
-  return `${displayPlz} · ${areaMap[first] ?? "DE"} (${aldi})`;
+  return `${parts.join(", ")} · ${areaMap[first] ?? "DE"} (${aldi})`;
 }
 
 export function matchesPlzScope(plzScope: string, userPlz?: string | null): boolean {
@@ -283,6 +331,15 @@ export function getDaysRemaining(validTo: string): number {
   return Math.ceil(diff / (1000 * 60 * 60 * 24));
 }
 
+const DE_WEEKDAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+
+export function formatWeekdayDeDate(isoDate: string): string {
+  const dt = new Date(`${isoDate}T12:00:00`);
+  if (Number.isNaN(dt.getTime())) return formatShortDeDate(isoDate);
+  const wd = DE_WEEKDAYS[dt.getDay()];
+  return `${wd}, ${formatShortDeDate(isoDate)}`;
+}
+
 export function formatValidityBadge(validFrom: string, validTo: string): {
   text: string;
   urgent: boolean;
@@ -294,14 +351,27 @@ export function formatValidityBadge(validFrom: string, validTo: string): {
     return { text: "Abgelaufen", urgent: false, upcoming: false, expired: true };
   }
   if (validFrom > todayStr) {
-    const fromFmt = formatShortDeDate(validFrom);
-    return { text: `Ab ${fromFmt}`, urgent: false, upcoming: true, expired: false };
+    const startDays = getDaysRemaining(validFrom);
+    if (startDays === 1) {
+      return {
+        text: `Ab morgen (${formatWeekdayDeDate(validFrom)})`,
+        urgent: false,
+        upcoming: true,
+        expired: false,
+      };
+    }
+    return {
+      text: `Ab ${formatWeekdayDeDate(validFrom)}`,
+      urgent: false,
+      upcoming: true,
+      expired: false,
+    };
   }
   const days = getDaysRemaining(validTo);
-  if (days === 0) return { text: "Endet heute!", urgent: true, upcoming: false, expired: false };
-  if (days === 1) return { text: "Endet morgen", urgent: true, upcoming: false, expired: false };
+  if (days === 0) return { text: "Nur noch heute!", urgent: true, upcoming: false, expired: false };
+  if (days === 1) return { text: "Bis morgen", urgent: true, upcoming: false, expired: false };
   return {
-    text: `Bis ${formatShortDeDate(validTo)} (${days}T)`,
+    text: `Bis ${formatWeekdayDeDate(validTo)}`,
     urgent: days <= 2,
     upcoming: false,
     expired: false,

@@ -4,23 +4,29 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Bell,
+  Bookmark,
   ChevronDown,
+  ClipboardCopy,
   MapPin,
   Plus,
   RefreshCw,
   Search,
   Smartphone,
+  X,
 } from "lucide-react";
 import {
   computeDealMetrics,
   formatEuro,
   formatShortDeDate,
+  formatWeekdayDeDate,
   getPlzRegionLabel,
   type AppMode,
 } from "@/lib/pricing";
 import { AlertsModal } from "./AlertsModal";
 import { DealRow } from "./DealRow";
+import { FilterPopover } from "./FilterPopover";
 import { ReportDealModal } from "./ReportDealModal";
+import { StoreBadge } from "./StoreBadge";
 import { SyncStatusModal } from "./SyncStatusModal";
 import type { DealsApiResponse, EnrichedDealDTO, FlavorDTO } from "./types";
 
@@ -28,7 +34,9 @@ const PLZ_PRESETS = [
   { label: "Düsseldorf 40547 & 40549", value: "40547,40549" },
   { label: "40547 (Lörick / Niederkassel)", value: "40547" },
   { label: "40549 (Heerdt / Oberkassel)", value: "40549" },
-  { label: "Düsseldorf Zentrum (40210)", value: "40210" },
+  { label: "Köln (50667)", value: "50667" },
+  { label: "Berlin (10115)", value: "10115" },
+  { label: "München (80331)", value: "80331" },
   { label: "Deutschlandweit (alle)", value: "DE" },
 ];
 
@@ -64,6 +72,8 @@ export function MonsterTrackerApp({
   const [flavorFilter, setFlavorFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"price" | "ending" | "discount">("price");
+  const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [onlySaved, setOnlySaved] = useState(false);
 
   const [reportOpen, setReportOpen] = useState(false);
   const [reportRetailerId, setReportRetailerId] = useState<string | undefined>(
@@ -75,7 +85,9 @@ export function MonsterTrackerApp({
 
   const plzMenuRef = useRef<HTMLDivElement>(null);
   const appsMenuRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
+  // Keyboard shortcuts: "/" focuses search, "Escape" closes popovers/modals
   useEffect(() => {
     function onDocClick(e: MouseEvent) {
       if (plzMenuRef.current && !plzMenuRef.current.contains(e.target as Node)) {
@@ -85,8 +97,28 @@ export function MonsterTrackerApp({
         setAppsPopoverOpen(false);
       }
     }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setPlzPopoverOpen(false);
+        setAppsPopoverOpen(false);
+        setReportOpen(false);
+        setAlertsOpen(false);
+        setSyncOpen(false);
+      } else if (
+        e.key === "/" &&
+        !(e.target instanceof HTMLInputElement) &&
+        !(e.target instanceof HTMLTextAreaElement)
+      ) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    }
     document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
   }, []);
 
   useEffect(() => {
@@ -104,6 +136,8 @@ export function MonsterTrackerApp({
         setPlz(savedPlz);
         setPlzInput(savedPlz);
       }
+      const bookmarks = localStorage.getItem("mp_savedDeals");
+      if (bookmarks) setSavedIds(JSON.parse(bookmarks));
     } catch {
       // ignore
     }
@@ -115,10 +149,11 @@ export function MonsterTrackerApp({
       localStorage.setItem("mp_pfand", String(includePfand));
       localStorage.setItem("mp_appMode", appMode);
       localStorage.setItem("mp_ownedApps", JSON.stringify(ownedApps));
+      localStorage.setItem("mp_savedDeals", JSON.stringify(savedIds));
     } catch {
       // ignore
     }
-  }, [plz, includePfand, appMode, ownedApps]);
+  }, [plz, includePfand, appMode, ownedApps, savedIds]);
 
   const reloadServerData = useCallback(async (targetPlz: string, autoSync = true) => {
     setFetchingPlz(true);
@@ -172,7 +207,7 @@ export function MonsterTrackerApp({
     reloadServerData(plz);
   }, [plz, reloadServerData]);
 
-  // Silently refresh data when PWA / browser tab returns to foreground after 15+ min
+  // Auto-refresh when returning to tab after 15+ min
   const lastFocusRefreshRef = useRef<number>(Date.now());
   useEffect(() => {
     function onVisibilityChange() {
@@ -224,6 +259,15 @@ export function MonsterTrackerApp({
     }
   }
 
+  function toggleSaveDeal(dealId: string) {
+    setSavedIds((prev) => {
+      const exists = prev.includes(dealId);
+      const next = exists ? prev.filter((id) => id !== dealId) : [...prev, dealId];
+      if (next.length === 0) setOnlySaved(false);
+      return next;
+    });
+  }
+
   function applyPlz(nextPlz: string) {
     const clean = nextPlz.trim().toUpperCase();
     const normalized = clean === "" ? "DE" : clean;
@@ -236,6 +280,16 @@ export function MonsterTrackerApp({
     setOwnedApps((prev) =>
       prev.includes(app) ? prev.filter((x) => x !== app) : [...prev, app]
     );
+  }
+
+  function resetAllFilters() {
+    setAppMode("all");
+    setRetailerFilter("all");
+    setCanLine("All");
+    setFlavorFilter("all");
+    setSearch("");
+    setSort("price");
+    setOnlySaved(false);
   }
 
   const flavorsMap = useMemo(() => {
@@ -257,6 +311,8 @@ export function MonsterTrackerApp({
     const list: EnrichedDealDTO[] = [];
 
     for (const deal of data.deals) {
+      if (onlySaved && !savedIds.includes(deal.id)) continue;
+
       const metrics = computeDealMetrics(deal, { appMode, ownedApps });
       if (!metrics.eligibleForMode) continue;
       if (retailerFilter !== "all" && deal.retailerId !== retailerFilter) continue;
@@ -298,7 +354,19 @@ export function MonsterTrackerApp({
     });
 
     return list;
-  }, [data.deals, appMode, ownedApps, retailerFilter, canLine, flavorFilter, search, sort, flavorsMap]);
+  }, [
+    data.deals,
+    appMode,
+    ownedApps,
+    retailerFilter,
+    canLine,
+    flavorFilter,
+    search,
+    sort,
+    flavorsMap,
+    onlySaved,
+    savedIds,
+  ]);
 
   const todayStr = new Date().toISOString().slice(0, 10);
   const todayDeals = useMemo(
@@ -317,6 +385,19 @@ export function MonsterTrackerApp({
   const primaryPlz = plz.split(/[,\s]+/)[0] || "40547";
   const lastSync = data.recentSyncs.find((s) => s.status === "success");
 
+  const activeSavedCount = useMemo(
+    () => data.deals.filter((d) => savedIds.includes(d.id)).length,
+    [data.deals, savedIds]
+  );
+
+  const hasAnyActiveFilter =
+    appMode !== "all" ||
+    retailerFilter !== "all" ||
+    canLine !== "All" ||
+    flavorFilter !== "all" ||
+    search.trim() !== "" ||
+    onlySaved;
+
   const waitSavingPerCan =
     bestToday?.metrics.effectivePerCan != null &&
     bestUpcoming?.metrics.effectivePerCan != null &&
@@ -326,8 +407,59 @@ export function MonsterTrackerApp({
         ) / 100
       : null;
 
+  async function copyShoppingList() {
+    const saved = data.deals.filter((d) => savedIds.includes(d.id));
+    if (saved.length === 0) return;
+    const lines = [
+      `Monster Einkaufsliste (${getPlzRegionLabel(plz)}):`,
+      ...saved.map((d) => {
+        const m = computeDealMetrics(d, { appMode, ownedApps });
+        const p = m.effectivePerCan != null ? formatEuro(m.effectivePerCan + pfandAdd) : "–";
+        const appNote = d.requiresApp ? ` [Nur ${d.appName || "App"}]` : " [Ohne App]";
+        return `• ${d.retailer.name}: ${p}/Dose${appNote} — ${d.title} (${formatWeekdayDeDate(d.validFrom)} bis ${formatWeekdayDeDate(d.validTo)})`;
+      }),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      showToast("Einkaufsliste in Zwischenablage kopiert!");
+    } catch {
+      showToast("Konnte nicht kopieren.");
+    }
+  }
+
+  const retailerOptions = useMemo(
+    () => [
+      { value: "all", label: "Alle Märkte" },
+      ...data.retailers
+        .filter((r) => r.id !== "other")
+        .map((r) => ({ value: r.id, label: r.name, dotColor: r.color })),
+    ],
+    [data.retailers]
+  );
+
+  const flavorOptions = useMemo(
+    () => [
+      { value: "all", label: "Alle Sorten" },
+      ...data.flavors
+        .filter((f) => f.id !== "all-varieties")
+        .map((f) => ({
+          value: f.id,
+          label: f.name,
+          dotColor: f.accentColor,
+          sublabel: f.sugarFree ? "Zero" : undefined,
+        })),
+    ],
+    [data.flavors]
+  );
+
+  const sortOptions = [
+    { value: "price", label: "Günstigste Dose" },
+    { value: "ending", label: "Endet bald" },
+    { value: "discount", label: "Höchster Rabatt" },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#050505] pb-24 text-[#f5f5f7]">
+    <div className="min-h-screen bg-[#050505] pb-28 text-[#f5f5f7] sm:pb-24">
       {/* Sleek SNKRS / Spotify Header */}
       <header className="sticky top-0 z-30 bg-[#050505]/85 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4">
@@ -434,7 +566,7 @@ export function MonsterTrackerApp({
                 setReportRetailerId(undefined);
                 setReportOpen(true);
               }}
-              className="inline-flex h-9 items-center gap-1 rounded-full bg-white px-4 text-xs font-bold text-black transition-colors hover:bg-[#a3e635]"
+              className="hidden h-9 items-center gap-1 rounded-full bg-white px-4 text-xs font-bold text-black transition-colors hover:bg-[#a3e635] sm:inline-flex"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Deal</span>
@@ -444,21 +576,22 @@ export function MonsterTrackerApp({
       </header>
 
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-full bg-white px-4 py-2.5 text-xs font-bold text-black shadow-2xl">
+        <div className="fixed bottom-20 right-4 z-50 rounded-full bg-white px-4 py-2.5 text-xs font-bold text-black shadow-2xl sm:bottom-6 sm:right-6">
           {toast}
         </div>
       )}
 
-      <main className="mx-auto max-w-5xl space-y-8 px-4 pt-3">
-        {/* CALM, HIGH-IMPACT DROP HERO (Pure #5 Can-Culture, Zero Brutalism) */}
+      <main className="mx-auto max-w-5xl space-y-7 px-4 pt-3">
+        {/* 2-PART SPOTLIGHT HERO: Instant Answer for TODAY + NEXT WEEK */}
         {bestOverall && (
-          <section className="relative overflow-hidden rounded-[28px] bg-[#121214] p-6 sm:p-9">
-            <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
-              <div>
-                <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-[0.16em]">
+          <section className="relative overflow-hidden rounded-[28px] bg-[#121214] p-6 sm:p-8">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-end">
+              {/* Main Drop Spotlight */}
+              <div className="lg:col-span-7">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-[0.14em]">
                   <span className="text-[#a3e635]">
                     {bestOverall.validFrom > todayStr
-                      ? `Nächster Top-Drop · ${bestOverall.retailer.name}`
+                      ? `Top-Drop · ${bestOverall.retailer.name}`
                       : `Bester Preis heute · ${bestOverall.retailer.name}`}
                   </span>
                   <span className="text-zinc-600">·</span>
@@ -467,57 +600,29 @@ export function MonsterTrackerApp({
                   </span>
                 </div>
 
-                <div className="mt-3 flex items-baseline gap-3">
-                  <span className="font-display text-6xl leading-none tracking-tight text-white sm:text-[84px] tabular-nums">
+                <div className="mt-3 flex flex-wrap items-baseline gap-3">
+                  <span className="font-display text-6xl leading-none tracking-tight text-white sm:text-[82px] tabular-nums">
                     {formatEuro((bestOverall.metrics.effectivePerCan ?? 0) + pfandAdd)}
                   </span>
                   <span className="text-sm font-medium text-zinc-400">
                     / 0,5 l Dose
                   </span>
-                </div>
-
-                <p className="mt-3 text-sm text-zinc-400">
-                  <strong className="text-zinc-200">{bestOverall.title}</strong> ·{" "}
-                  {bestOverall.validFrom > todayStr
-                    ? `ab ${formatShortDeDate(bestOverall.validFrom)} bis ${formatShortDeDate(bestOverall.validTo)}`
-                    : `gültig bis ${formatShortDeDate(bestOverall.validTo)}`}{" "}
-                  · {includePfand ? "inkl. Pfand" : "zzgl. 0,25 € Pfand"}
-                </p>
-
-                {waitSavingPerCan != null && bestUpcoming && (
-                  <p className="mt-2 inline-flex items-center gap-2 rounded-full bg-white/[0.06] px-3 py-1 text-xs text-zinc-300 tabular-nums">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#a3e635]" />
-                    <span>
-                      Warten lohnt sich: Ab{" "}
-                      <strong className="text-white">
-                        {formatShortDeDate(bestUpcoming.validFrom)}
-                      </strong>{" "}
-                      bei <strong className="text-white">{bestUpcoming.retailer.name}</strong>{" "}
-                      {formatEuro(waitSavingPerCan)}/Dose günstiger als heute (spart{" "}
-                      <strong className="text-[#a3e635]">
-                        {formatEuro(waitSavingPerCan * 12)}
-                      </strong>{" "}
-                      bei 12 Dosen).
-                    </span>
-                  </p>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
-                <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-[#a3e635] px-3.5 py-1 text-xs font-extrabold uppercase text-black">
-                    {bestOverall.requiresApp
-                      ? `Mit ${bestOverall.appName}`
-                      : "Ohne App"}
-                  </span>
                   {bestOverall.metrics.discountPercent && (
-                    <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-white tabular-nums">
+                    <span className="rounded-full bg-[#a3e635]/15 px-2.5 py-0.5 text-xs font-bold text-[#a3e635] tabular-nums">
                       -{bestOverall.metrics.discountPercent}%
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 pt-1">
+                <p className="mt-3 text-sm text-zinc-400">
+                  <strong className="text-zinc-200">{bestOverall.title}</strong> ·{" "}
+                  {bestOverall.validFrom > todayStr
+                    ? `ab ${formatWeekdayDeDate(bestOverall.validFrom)} bis ${formatWeekdayDeDate(bestOverall.validTo)}`
+                    : `gültig bis ${formatWeekdayDeDate(bestOverall.validTo)}`}{" "}
+                  · {bestOverall.requiresApp ? `nur mit ${bestOverall.appName}` : "ohne App"}
+                </p>
+
+                <div className="mt-5 flex flex-wrap items-center gap-2">
                   <a
                     href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
                       `${bestOverall.retailer.name} ${primaryPlz === "DE" ? "Deutschland" : primaryPlz}`
@@ -527,7 +632,7 @@ export function MonsterTrackerApp({
                     className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-bold text-black transition-colors hover:bg-[#a3e635]"
                   >
                     <MapPin className="h-3.5 w-3.5" />
-                    Filiale finden
+                    {bestOverall.retailer.name} ({primaryPlz})
                   </a>
                   {(bestOverall.sourceUrl || bestOverall.retailer.websiteUrl) && (
                     <a
@@ -542,10 +647,72 @@ export function MonsterTrackerApp({
                   )}
                 </div>
               </div>
+
+              {/* Right Side: Today vs Wait Comparison Card */}
+              <div className="lg:col-span-5">
+                {bestToday && bestUpcoming && bestOverall.id === bestUpcoming.id ? (
+                  <div className="rounded-2xl bg-[#19191d] p-4">
+                    <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                      <span>Heute sofort im Markt</span>
+                      <span className="text-zinc-500">
+                        bis {formatShortDeDate(bestToday.validTo)}
+                      </span>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <StoreBadge retailer={bestToday.retailer} size="sm" />
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-white">
+                            {bestToday.retailer.name}
+                          </div>
+                          <div className="truncate text-xs text-zinc-400">
+                            {bestToday.packSize > 1
+                              ? `${bestToday.packSize}er-Pack`
+                              : "Einzeldose"}{" "}
+                            · {bestToday.requiresApp ? bestToday.appName : "ohne App"}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="font-display text-2xl text-white tabular-nums">
+                        {formatEuro((bestToday.metrics.effectivePerCan ?? 0) + pfandAdd)}
+                      </div>
+                    </div>
+
+                    {waitSavingPerCan != null && (
+                      <div className="mt-3 border-t border-white/[0.06] pt-2.5 text-xs text-zinc-400 tabular-nums">
+                        <strong className="text-[#a3e635]">
+                          Warten spart {formatEuro(waitSavingPerCan * 12)}
+                        </strong>{" "}
+                        bei 12 Dosen ab {formatWeekdayDeDate(bestUpcoming.validFrom)}.
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl bg-[#19191d] p-4 text-xs text-zinc-400">
+                    <div className="font-semibold text-zinc-200">
+                      Live-Überblick ({plz})
+                    </div>
+                    <div className="mt-2.5 grid grid-cols-2 gap-3 tabular-nums">
+                      <div>
+                        <div className="text-zinc-500">Heute aktiv</div>
+                        <div className="mt-0.5 text-lg font-bold text-white">
+                          {todayDeals.length} Deals
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-zinc-500">Ab nächster Woche</div>
+                        <div className="mt-0.5 text-lg font-bold text-sky-400">
+                          {upcomingDeals.length} Vorschau
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* Subtle Can-Line Pills inside Hero */}
-            <div className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-5">
+            {/* Can-Line Pills + Pfand Switch */}
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4">
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 {CAN_LINES.map((line) => {
                   const active = canLine === line.id;
@@ -588,10 +755,10 @@ export function MonsterTrackerApp({
           </section>
         )}
 
-        {/* SLEEK FLOATING FILTER ROW */}
+        {/* CLEAN CUSTOM-POPOVER FILTER BAR (Zero native OS select dropdowns!) */}
         <section className="flex flex-wrap items-center gap-2">
-          {/* App Mode Pill Toggle */}
-          <div className="inline-flex rounded-full bg-[#121214] p-1">
+          {/* App Mode Pill Toggle (desktop; mirrored in mobile thumb bar) */}
+          <div className="hidden rounded-full bg-[#121214] p-1 sm:inline-flex">
             {[
               { id: "all", label: "Alle" },
               { id: "no_app", label: "Ohne App" },
@@ -662,60 +829,95 @@ export function MonsterTrackerApp({
             )}
           </div>
 
-          <select
+          {/* Custom Dark Popovers */}
+          <FilterPopover
+            label="Markt"
             value={retailerFilter}
-            onChange={(e) => setRetailerFilter(e.target.value)}
-            aria-label="Markt"
-            className="rounded-full bg-[#121214] px-3.5 py-2 text-xs font-semibold text-zinc-300 outline-none hover:bg-[#1a1a1e]"
-          >
-            <option value="all">Alle Märkte</option>
-            {data.retailers
-              .filter((r) => r.id !== "other")
-              .map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-          </select>
+            options={retailerOptions}
+            onChange={setRetailerFilter}
+          />
 
-          <select
+          <FilterPopover
+            label="Sorte"
             value={flavorFilter}
-            onChange={(e) => setFlavorFilter(e.target.value)}
-            aria-label="Sorte"
-            className="rounded-full bg-[#121214] px-3.5 py-2 text-xs font-semibold text-zinc-300 outline-none hover:bg-[#1a1a1e]"
-          >
-            <option value="all">Alle Sorten</option>
-            {data.flavors
-              .filter((f) => f.id !== "all-varieties")
-              .map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-          </select>
+            options={flavorOptions}
+            onChange={setFlavorFilter}
+          />
 
+          {activeSavedCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setOnlySaved((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors ${
+                onlySaved
+                  ? "bg-[#a3e635] text-black font-bold"
+                  : "bg-[#121214] text-zinc-300 hover:bg-[#1a1a1e]"
+              }`}
+            >
+              <Bookmark className={`h-3.5 w-3.5 ${onlySaved ? "fill-black" : ""}`} />
+              <span>Gemerkt ({activeSavedCount})</span>
+            </button>
+          )}
+
+          {/* Search input ("/" shortcut) */}
           <div className="relative min-w-[140px] flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
             <input
+              ref={searchInputRef}
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Suchen..."
-              className="w-full rounded-full bg-[#121214] py-2 pl-9 pr-3.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:bg-[#1a1a1e]"
+              placeholder="Suchen... (/)"
+              className="w-full rounded-full bg-[#121214] py-2 pl-9 pr-8 text-xs text-white placeholder:text-zinc-500 outline-none focus:bg-[#1a1a1e]"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-zinc-400 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
 
-          <select
+          <FilterPopover
+            label="Sortieren"
             value={sort}
-            onChange={(e) => setSort(e.target.value as typeof sort)}
-            aria-label="Sortierung"
-            className="rounded-full bg-[#121214] px-3.5 py-2 text-xs font-semibold text-zinc-300 outline-none hover:bg-[#1a1a1e]"
-          >
-            <option value="price">Günstigste</option>
-            <option value="ending">Endet bald</option>
-            <option value="discount">Rabatt %</option>
-          </select>
+            options={sortOptions}
+            onChange={(v) => setSort(v as typeof sort)}
+            align="right"
+          />
+
+          {hasAnyActiveFilter && (
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] px-3 py-2 text-xs font-semibold text-zinc-300 hover:bg-white/[0.15] hover:text-white"
+            >
+              <X className="h-3 w-3" />
+              Reset
+            </button>
+          )}
         </section>
+
+        {/* Saved Shopping List Bar when viewing bookmarks */}
+        {onlySaved && activeSavedCount > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#141417] px-4 py-3 text-xs">
+            <span className="text-zinc-300">
+              <strong className="text-white">{activeSavedCount} gemerkte Deals</strong>{" "}
+              auf deiner Einkaufsliste.
+            </span>
+            <button
+              type="button"
+              onClick={copyShoppingList}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#a3e635] px-3.5 py-1.5 font-bold text-black hover:bg-[#bef264]"
+            >
+              <ClipboardCopy className="h-3.5 w-3.5" />
+              Einkaufsliste kopieren
+            </button>
+          </div>
+        )}
 
         {fetchingPlz && (
           <p className="text-xs font-medium text-[#a3e635]">
@@ -733,7 +935,7 @@ export function MonsterTrackerApp({
               </span>
             </h2>
             <span className="hidden text-xs text-zinc-500 sm:inline">
-              Antippen für Vorrat-Rechner &amp; Filiale
+              Antippen für Preis-Check, Rechner &amp; Filiale
             </span>
           </div>
 
@@ -749,13 +951,7 @@ export function MonsterTrackerApp({
               </p>
               <button
                 type="button"
-                onClick={() => {
-                  setRetailerFilter("all");
-                  setCanLine("All");
-                  setFlavorFilter("all");
-                  setSearch("");
-                  setAppMode("all");
-                }}
+                onClick={resetAllFilters}
                 className="mt-4 rounded-full bg-white px-4 py-2 text-xs font-bold text-black hover:bg-[#a3e635]"
               >
                 Filter zurücksetzen
@@ -770,6 +966,8 @@ export function MonsterTrackerApp({
                   flavorsMap={flavorsMap}
                   includePfand={includePfand}
                   userPlz={plz}
+                  isSaved={savedIds.includes(deal.id)}
+                  onToggleSave={toggleSaveDeal}
                   onVote={handleVote}
                 />
               ))}
@@ -784,7 +982,7 @@ export function MonsterTrackerApp({
               <h2 className="font-display text-lg uppercase tracking-wide text-white">
                 Ab nächster Woche
                 <span className="ml-2 font-sans text-xs font-semibold text-sky-400">
-                  Vorschau
+                  Vorschau · {upcomingDeals.length}
                 </span>
               </h2>
             </div>
@@ -797,6 +995,8 @@ export function MonsterTrackerApp({
                   flavorsMap={flavorsMap}
                   includePfand={includePfand}
                   userPlz={plz}
+                  isSaved={savedIds.includes(deal.id)}
+                  onToggleSave={toggleSaveDeal}
                   onVote={handleVote}
                 />
               ))}
@@ -805,7 +1005,7 @@ export function MonsterTrackerApp({
         )}
 
         {/* SECTION 3: WEITERE MÄRKTE (WARTELISTE) */}
-        {data.forecasts.length > 0 && (
+        {data.forecasts.length > 0 && !onlySaved && (
           <section>
             <div className="mb-4 flex items-baseline justify-between">
               <h2 className="font-display text-base uppercase tracking-wide text-zinc-300">
@@ -824,28 +1024,25 @@ export function MonsterTrackerApp({
                 return (
                   <div
                     key={f.retailerId}
-                    className="flex items-center justify-between gap-3 rounded-2xl bg-[#111113] px-4 py-3.5 transition-colors hover:bg-[#161619]"
+                    className="flex items-center justify-between gap-3 rounded-2xl bg-[#111113] px-3.5 py-3 transition-colors hover:bg-[#161619]"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: f.retailer.color }}
-                        />
-                        <span className="text-sm font-bold text-zinc-100">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <StoreBadge retailer={f.retailer} size="sm" />
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold text-zinc-100">
                           {f.retailer.name}
-                        </span>
-                      </div>
-                      <p className="mt-1 truncate text-xs text-zinc-500 tabular-nums">
-                        {f.lastSeenText
-                          ? `Zuletzt ${f.lastSeenText}`
-                          : "Aktuell kein Angebot"}
-                      </p>
-                      {f.nextForecastText && (
-                        <p className="truncate text-[11px] text-zinc-500">
-                          {f.nextForecastText}
+                        </div>
+                        <p className="truncate text-xs text-zinc-500 tabular-nums">
+                          {f.lastSeenText
+                            ? `Zuletzt ${f.lastSeenText}`
+                            : "Aktuell kein Angebot"}
                         </p>
-                      )}
+                        {f.nextForecastText && (
+                          <p className="truncate text-[11px] text-zinc-500">
+                            {f.nextForecastText}
+                          </p>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1">
@@ -901,6 +1098,44 @@ export function MonsterTrackerApp({
           <span>Quellen: kaufDA, Marktguru, Aktionspreis &amp; Community</span>
         </footer>
       </main>
+
+      {/* Mobile Bottom Thumb Bar (native app feel on phone) */}
+      <nav
+        aria-label="Schnellfilter"
+        className="fixed bottom-3 left-3 right-3 z-40 flex items-center justify-between gap-2 rounded-full bg-[#161619]/95 p-1.5 shadow-2xl ring-1 ring-white/10 backdrop-blur-xl sm:hidden"
+      >
+        <div className="flex flex-1 items-center gap-1">
+          {[
+            { id: "all", label: "Alle" },
+            { id: "no_app", label: "Ohne App" },
+            { id: "with_app", label: "Mit App" },
+          ].map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setAppMode(m.id as AppMode)}
+              className={`flex-1 rounded-full py-2 text-xs font-bold transition-colors ${
+                appMode === m.id
+                  ? "bg-white text-black"
+                  : "text-zinc-400"
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setReportRetailerId(undefined);
+            setReportOpen(true);
+          }}
+          className="inline-flex h-9 items-center gap-1 rounded-full bg-[#a3e635] px-3.5 text-xs font-extrabold text-black"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          Deal
+        </button>
+      </nav>
 
       <ReportDealModal
         open={reportOpen}

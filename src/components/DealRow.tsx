@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   ArrowUpRight,
+  Bookmark,
   Check,
   ChevronDown,
   ChevronUp,
@@ -11,12 +12,16 @@ import {
   Share2,
   Smartphone,
   ThumbsUp,
+  X,
 } from "lucide-react";
 import {
   formatEuro,
   formatShortDeDate,
   formatValidityBadge,
+  formatWeekdayDeDate,
 } from "@/lib/pricing";
+import { PriceMeter } from "./PriceMeter";
+import { StoreBadge } from "./StoreBadge";
 import type { EnrichedDealDTO, FlavorDTO } from "./types";
 
 interface DealRowProps {
@@ -24,6 +29,8 @@ interface DealRowProps {
   flavorsMap: Map<string, FlavorDTO>;
   includePfand: boolean;
   userPlz: string;
+  isSaved: boolean;
+  onToggleSave: (dealId: string) => void;
   onVote: (dealId: string, action: "confirm" | "report") => Promise<void>;
 }
 
@@ -41,6 +48,8 @@ export function DealRow({
   flavorsMap,
   includePfand,
   userPlz,
+  isSaved,
+  onToggleSave,
   onVote,
 }: DealRowProps) {
   const [expanded, setExpanded] = useState(false);
@@ -48,6 +57,7 @@ export function DealRow({
   const [voting, setVoting] = useState<"confirm" | "report" | null>(null);
   const [voted, setVoted] = useState<"confirm" | "report" | null>(null);
   const [copied, setCopied] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   const { metrics, retailer } = deal;
   const validity = formatValidityBadge(deal.validFrom, deal.validTo);
@@ -90,12 +100,18 @@ export function DealRow({
 
   async function handleShare() {
     const priceStr = formatEuro(effectiveCan);
-    const appPart = deal.requiresApp ? ` (nur mit ${deal.appName || "App"})` : " (ohne App)";
-    const text = `Monster Energy bei ${retailer.name}: ${priceStr}/Dose${appPart} · gültig ${formatShortDeDate(deal.validFrom)}–${formatShortDeDate(deal.validTo)}`;
+    const appPart = deal.requiresApp
+      ? ` (nur mit ${deal.appName || "App"})`
+      : " (ohne App)";
+    const text = `Monster Energy bei ${retailer.name}: ${priceStr}/Dose${appPart} · ${formatWeekdayDeDate(deal.validFrom)} – ${formatWeekdayDeDate(deal.validTo)}`;
     const shareUrl = typeof window !== "undefined" ? window.location.href : "";
     try {
       if (typeof navigator !== "undefined" && navigator.share) {
-        await navigator.share({ title: `Monster Deal: ${retailer.name}`, text, url: shareUrl });
+        await navigator.share({
+          title: `Monster Deal: ${retailer.name}`,
+          text,
+          url: shareUrl,
+        });
         return;
       }
       if (typeof navigator !== "undefined" && navigator.clipboard) {
@@ -104,301 +120,383 @@ export function DealRow({
         setTimeout(() => setCopied(false), 2000);
       }
     } catch {
-      // user cancelled share sheet
+      // user cancelled
     }
   }
 
   const isTopPrice = (metrics.effectivePerCan ?? 99) <= 0.8;
 
   return (
-    <article className="overflow-hidden rounded-[22px] bg-[#121214] transition-colors hover:bg-[#17171a]">
-      {/* Clickable Main Card Surface */}
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => setExpanded((v) => !v)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            setExpanded((v) => !v);
-          }
-        }}
-        className="cursor-pointer p-5 sm:p-6"
+    <>
+      <article
+        className={`overflow-hidden rounded-[22px] bg-[#121214] transition-colors hover:bg-[#17171b] ${
+          deal.requiresApp ? "ring-1 ring-amber-400/20" : ""
+        }`}
       >
-        {/* Top Row: Store + Validity + Expand */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span
-              className="h-2.5 w-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: retailer.color }}
-            />
-            <span className="text-xs font-bold uppercase tracking-[0.14em] text-zinc-200">
-              {retailer.name}
-            </span>
-            <span className="text-zinc-700">·</span>
-            <span
-              className={`text-xs font-medium ${
-                validity.urgent
-                  ? "text-amber-400"
-                  : validity.upcoming
-                    ? "text-sky-400"
-                    : "text-zinc-400"
-              }`}
-            >
-              {validity.upcoming
-                ? `Ab ${formatShortDeDate(deal.validFrom)}`
-                : validity.text}
-            </span>
-          </div>
-
-          <span className="text-zinc-500">
-            {expanded ? (
-              <ChevronUp className="h-4 w-4" />
-            ) : (
-              <ChevronDown className="h-4 w-4" />
-            )}
-          </span>
-        </div>
-
-        {/* Main Content: Title/Specs left + Bold Price right */}
-        <div className="mt-4 flex items-end justify-between gap-4">
-          <div className="min-w-0">
-            <h3 className="text-lg font-bold leading-snug text-white">
-              {deal.title}
-            </h3>
-
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              {deal.requiresApp ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
-                  <Smartphone className="h-3 w-3" />
-                  Nur {deal.appName || "App"}
-                </span>
-              ) : appCan != null && regularCan != null ? (
-                <>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#a3e635]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#a3e635] tabular-nums">
-                    <Smartphone className="h-3 w-3" />
-                    {deal.appName || "App"} {formatEuro(appCan)}
+        {/* Main Clickable Card Surface */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => setExpanded((v) => !v)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setExpanded((v) => !v);
+            }
+          }}
+          className="cursor-pointer p-5"
+        >
+          {/* Top Row: StoreBadge + Name + Validity + Bookmark */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <StoreBadge retailer={retailer} size="md" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold tracking-tight text-white">
+                    {retailer.name}
                   </span>
-                  <span className="rounded-full bg-white/[0.07] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300 tabular-nums">
-                    Ohne App {formatEuro(regularCan)}
-                  </span>
-                </>
-              ) : (
-                <span className="rounded-full bg-white/[0.07] px-2.5 py-0.5 text-[11px] font-semibold text-zinc-200">
-                  Ohne App
-                </span>
-              )}
-
-              {deal.packSize > 1 && metrics.effectiveTotal != null && (
-                <span className="rounded-full bg-white/[0.05] px-2.5 py-0.5 text-[11px] text-zinc-400 tabular-nums">
-                  {deal.packSize}er ={" "}
-                  {formatEuro(
-                    metrics.effectiveTotal + (includePfand ? metrics.pfandTotal : 0)
+                  {metrics.discountPercent != null && metrics.discountPercent >= 15 && (
+                    <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] font-bold text-zinc-200 tabular-nums">
+                      -{metrics.discountPercent}%
+                    </span>
                   )}
-                </span>
-              )}
-
-              {metrics.discountPercent != null && metrics.discountPercent >= 15 && (
-                <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[11px] font-bold text-zinc-300 tabular-nums">
-                  -{metrics.discountPercent}%
-                </span>
-              )}
+                </div>
+                <div
+                  className={`text-xs font-medium ${
+                    validity.urgent
+                      ? "text-amber-400"
+                      : validity.upcoming
+                        ? "text-sky-400"
+                        : "text-zinc-400"
+                  }`}
+                >
+                  {validity.text}
+                  {validity.upcoming && ` · bis ${formatShortDeDate(deal.validTo)}`}
+                </div>
+              </div>
             </div>
 
-            {specificFlavors.length > 0 && (
-              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-                {specificFlavors.slice(0, 3).map((f) => (
-                  <span key={f.id} className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: f.accentColor }}
-                    />
-                    {f.name}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label={isSaved ? "Von Merkliste entfernen" : "Auf Merkliste speichern"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleSave(deal.id);
+                }}
+                className={`rounded-full p-2 transition-colors ${
+                  isSaved
+                    ? "bg-[#a3e635]/15 text-[#a3e635]"
+                    : "text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
+                }`}
+              >
+                <Bookmark
+                  className={`h-4 w-4 ${isSaved ? "fill-[#a3e635]" : ""}`}
+                />
+              </button>
+              <span className="p-1 text-zinc-500">
+                {expanded ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </span>
+            </div>
+          </div>
+
+          {/* Middle: Product + App Status left, Bold Price right */}
+          <div className="mt-4 flex items-end justify-between gap-4">
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-semibold leading-snug text-zinc-100">
+                {deal.title}
+              </h3>
+
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {deal.requiresApp ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                    <Smartphone className="h-3 w-3" />
+                    Nur mit {deal.appName || "App"}
                   </span>
-                ))}
-                {specificFlavors.length > 3 && (
-                  <span className="text-zinc-500">+{specificFlavors.length - 3}</span>
+                ) : appCan != null && regularCan != null ? (
+                  <>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#a3e635]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#a3e635] tabular-nums">
+                      <Smartphone className="h-3 w-3" />
+                      {deal.appName || "App"} {formatEuro(appCan)}
+                    </span>
+                    <span className="rounded-full bg-white/[0.07] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300 tabular-nums">
+                      Ohne App {formatEuro(regularCan)}
+                    </span>
+                  </>
+                ) : (
+                  <span className="rounded-full bg-white/[0.07] px-2.5 py-0.5 text-[11px] font-semibold text-zinc-200">
+                    Ohne App
+                  </span>
+                )}
+
+                {deal.packSize > 1 && metrics.effectiveTotal != null && (
+                  <span className="rounded-full bg-white/[0.05] px-2.5 py-0.5 text-[11px] text-zinc-400 tabular-nums">
+                    {deal.packSize}er ={" "}
+                    {formatEuro(
+                      metrics.effectiveTotal + (includePfand ? metrics.pfandTotal : 0)
+                    )}
+                  </span>
                 )}
               </div>
-            )}
-          </div>
 
-          <div className="shrink-0 text-right tabular-nums">
-            <div
-              className={`font-display text-3xl leading-none sm:text-[38px] ${
-                isTopPrice ? "text-[#a3e635]" : "text-white"
-              }`}
-            >
-              {formatEuro(effectiveCan)}
-            </div>
-            <div className="mt-1.5 text-[11px] text-zinc-500">
-              {metrics.effectivePerLiter != null && (
-                <span>{formatEuro(metrics.effectivePerLiter)}/L · </span>
+              {specificFlavors.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+                  {specificFlavors.slice(0, 3).map((f) => (
+                    <span key={f.id} className="inline-flex items-center gap-1.5">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: f.accentColor }}
+                      />
+                      {f.name}
+                    </span>
+                  ))}
+                  {specificFlavors.length > 3 && (
+                    <span className="text-zinc-500">+{specificFlavors.length - 3}</span>
+                  )}
+                </div>
               )}
-              <span>{includePfand ? "inkl. Pfand" : "+0,25 €"}</span>
+            </div>
+
+            <div className="shrink-0 text-right tabular-nums">
+              <div
+                className={`font-display text-3xl leading-none sm:text-[38px] ${
+                  isTopPrice ? "text-[#a3e635]" : "text-white"
+                }`}
+              >
+                {formatEuro(effectiveCan)}
+              </div>
+              <div className="mt-1.5 text-[11px] text-zinc-500">
+                {metrics.effectivePerLiter != null && (
+                  <span>{formatEuro(metrics.effectivePerLiter)}/L · </span>
+                )}
+                <span>{includePfand ? "inkl. Pfand" : "+0,25 €"}</span>
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Smooth Expandable Details + Brochure Thumbnail + Vorrat Calculator */}
-      {expanded && (
-        <div className="space-y-4 bg-[#0d0d0f] px-5 py-4 sm:px-6">
-          {(deal.description || deal.imageUrl) && (
-            <div className="flex items-start gap-3.5">
-              {deal.imageUrl && (
-                <img
-                  src={deal.imageUrl}
-                  alt={`${deal.title} bei ${retailer.name}`}
-                  loading="lazy"
-                  className="h-16 w-16 shrink-0 rounded-xl bg-white object-contain p-1"
-                />
-              )}
-              {deal.description && (
-                <p className="text-xs leading-relaxed text-zinc-400">
-                  {deal.description}
+        {/* Expandable Details + PriceMeter + Vorrat Calculator */}
+        {expanded && (
+          <div className="space-y-3.5 bg-[#0d0d0f] px-5 py-4">
+            {(deal.description || deal.imageUrl) && (
+              <div className="flex items-start gap-3.5">
+                {deal.imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setLightboxOpen(true)}
+                    title="Prospekt-Ausschnitt vergrößern"
+                    className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-white p-1 transition-transform hover:scale-105"
+                  >
+                    <img
+                      src={deal.imageUrl}
+                      alt={`${deal.title} bei ${retailer.name}`}
+                      loading="lazy"
+                      className="h-full w-full object-contain"
+                    />
+                  </button>
+                )}
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  {deal.description && (
+                    <p className="text-xs leading-relaxed text-zinc-400">
+                      {deal.description}
+                    </p>
+                  )}
+                  {deal.appCondition && (
+                    <p className="rounded-xl bg-amber-400/10 px-2.5 py-1.5 text-xs text-amber-200">
+                      <strong>App-Hinweis:</strong> {deal.appCondition}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Price Benchmark Bar */}
+            {metrics.effectivePerCan != null && (
+              <PriceMeter
+                pricePerCanExPfand={metrics.effectivePerCan}
+                uvpPerCan={uvpPerCan}
+              />
+            )}
+
+            {/* Vorrat-Rechner */}
+            <div className="rounded-2xl bg-[#141417] p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-zinc-300">
+                  Vorrat-Rechner
+                </span>
+                <div className="flex items-center gap-1">
+                  {QUICK_QTY.map((qty) => (
+                    <button
+                      key={qty}
+                      type="button"
+                      onClick={() => setCalcQty(qty)}
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums transition-colors ${
+                        calcQty === qty
+                          ? "bg-white text-black"
+                          : "bg-white/[0.06] text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      {qty}×
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-3 gap-2 text-xs tabular-nums">
+                <div>
+                  <div className="text-zinc-500">Ware ({calcQty}×)</div>
+                  <div className="mt-0.5 font-semibold text-white">
+                    {formatEuro(goodsTotal)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-zinc-500">Pfand</div>
+                  <div className="mt-0.5 font-semibold text-white">
+                    +{formatEuro(pfandSum)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-zinc-500">Kasse gesamt</div>
+                  <div className="mt-0.5 font-bold text-[#a3e635]">
+                    {formatEuro(checkoutTotal)}
+                  </div>
+                </div>
+              </div>
+
+              {savedVsUvp > 0.2 && (
+                <p className="mt-2 text-[11px] text-zinc-400 tabular-nums">
+                  Ersparnis ggü. Normalpreis (~1,59 €):{" "}
+                  <strong className="text-[#a3e635]">{formatEuro(savedVsUvp)}</strong>
                 </p>
               )}
             </div>
-          )}
 
-          {deal.appCondition && (
-            <p className="rounded-xl bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
-              <strong>App-Hinweis:</strong> {deal.appCondition}
-            </p>
-          )}
-
-          {/* Vorrat-Rechner */}
-          <div className="rounded-2xl bg-[#141417] p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-zinc-300">
-                Vorrat-Rechner
-              </span>
-              <div className="flex items-center gap-1">
-                {QUICK_QTY.map((qty) => (
-                  <button
-                    key={qty}
-                    type="button"
-                    onClick={() => setCalcQty(qty)}
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums transition-colors ${
-                      calcQty === qty
-                        ? "bg-white text-black"
-                        : "bg-white/[0.06] text-zinc-400 hover:text-white"
-                    }`}
-                  >
-                    {qty}×
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-3 grid grid-cols-3 gap-2 text-xs tabular-nums">
-              <div>
-                <div className="text-zinc-500">Ware ({calcQty}×)</div>
-                <div className="mt-0.5 font-semibold text-white">
-                  {formatEuro(goodsTotal)}
-                </div>
-              </div>
-              <div>
-                <div className="text-zinc-500">Pfand</div>
-                <div className="mt-0.5 font-semibold text-white">
-                  +{formatEuro(pfandSum)}
-                </div>
-              </div>
-              <div>
-                <div className="text-zinc-500">Kasse gesamt</div>
-                <div className="mt-0.5 font-bold text-[#a3e635]">
-                  {formatEuro(checkoutTotal)}
-                </div>
-              </div>
-            </div>
-
-            {savedVsUvp > 0.2 && (
-              <p className="mt-2 text-[11px] text-zinc-400 tabular-nums">
-                Ersparnis ggü. Normalpreis (~1,59 €):{" "}
-                <strong className="text-[#a3e635]">{formatEuro(savedVsUvp)}</strong>
-              </p>
-            )}
-          </div>
-
-          {/* Actions Row */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <a
-                href={mapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-black transition-colors hover:bg-[#a3e635]"
-              >
-                <MapPin className="h-3.5 w-3.5" />
-                {retailer.name} ({primaryPlz})
-              </a>
-
-              {(deal.sourceUrl || retailer.websiteUrl) && (
+            {/* Action Buttons */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <a
-                  href={deal.sourceUrl || retailer.websiteUrl || "#"}
+                  href={mapsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] px-3.5 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-white/[0.14]"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-black transition-colors hover:bg-[#a3e635]"
                 >
-                  Prospekt
-                  <ArrowUpRight className="h-3.5 w-3.5" />
+                  <MapPin className="h-3.5 w-3.5" />
+                  Filiale ({primaryPlz})
+                </a>
+
+                {(deal.sourceUrl || retailer.websiteUrl) && (
+                  <a
+                    href={deal.sourceUrl || retailer.websiteUrl || "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-white/[0.14]"
+                  >
+                    Prospekt
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleShare}
+                  className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-white/[0.14]"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[#a3e635]" />
+                      Kopiert
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="h-3.5 w-3.5" />
+                      Teilen
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="mr-1 text-[11px] text-zinc-500">
+                  {SOURCE_NAMES[deal.source] || deal.source}
+                </span>
+                <button
+                  type="button"
+                  disabled={voting !== null || voted !== null}
+                  onClick={() => handleVote("confirm")}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                    voted === "confirm"
+                      ? "bg-[#a3e635] font-bold text-black"
+                      : "bg-white/[0.07] text-zinc-300 hover:bg-white/[0.14]"
+                  }`}
+                >
+                  <ThumbsUp className="h-3 w-3" />
+                  {deal.confirmations}
+                </button>
+                <button
+                  type="button"
+                  disabled={voting !== null || voted !== null}
+                  onClick={() => handleVote("report")}
+                  title="Als abgelaufen / ausverkauft melden"
+                  className={`inline-flex items-center rounded-full p-1.5 transition-colors ${
+                    voted === "report"
+                      ? "bg-red-500/20 text-red-400"
+                      : "bg-white/[0.07] text-zinc-400 hover:text-red-400"
+                  }`}
+                >
+                  <Flag className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </article>
+
+      {/* Flyer Image Lightbox */}
+      {lightboxOpen && deal.imageUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-md overflow-hidden rounded-3xl bg-[#141417] p-4 shadow-2xl ring-1 ring-white/10"
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(false)}
+              className="absolute right-3 top-3 rounded-full bg-black/60 p-1.5 text-white hover:bg-black"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <img
+              src={deal.imageUrl}
+              alt={`${deal.title} bei ${retailer.name}`}
+              className="max-h-[70vh] w-full rounded-2xl bg-white object-contain p-3"
+            />
+            <div className="mt-3 flex items-center justify-between text-xs text-zinc-300">
+              <span>
+                <strong>{retailer.name}</strong> · {formatEuro(effectiveCan)}/Dose
+              </span>
+              {deal.sourceUrl && (
+                <a
+                  href={deal.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#a3e635] hover:underline"
+                >
+                  Original-Prospekt ↗
                 </a>
               )}
-
-              <button
-                type="button"
-                onClick={handleShare}
-                className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-white/[0.14]"
-              >
-                {copied ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-[#a3e635]" />
-                    Kopiert
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="h-3.5 w-3.5" />
-                    Teilen
-                  </>
-                )}
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="mr-1 text-[11px] text-zinc-500">
-                {SOURCE_NAMES[deal.source] || deal.source}
-              </span>
-              <button
-                type="button"
-                disabled={voting !== null || voted !== null}
-                onClick={() => handleVote("confirm")}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                  voted === "confirm"
-                    ? "bg-[#a3e635] text-black font-bold"
-                    : "bg-white/[0.07] text-zinc-300 hover:bg-white/[0.14]"
-                }`}
-              >
-                <ThumbsUp className="h-3 w-3" />
-                {deal.confirmations}
-              </button>
-              <button
-                type="button"
-                disabled={voting !== null || voted !== null}
-                onClick={() => handleVote("report")}
-                title="Als abgelaufen / ausverkauft melden"
-                className={`inline-flex items-center rounded-full p-1.5 transition-colors ${
-                  voted === "report"
-                    ? "bg-red-500/20 text-red-400"
-                    : "bg-white/[0.07] text-zinc-400 hover:text-red-400"
-                }`}
-              >
-                <Flag className="h-3 w-3" />
-              </button>
             </div>
           </div>
         </div>
       )}
-    </article>
+    </>
   );
 }
