@@ -2,6 +2,7 @@ import { db } from "@/db";
 import { ensureDbReady } from "@/db/bootstrap";
 import { syncRuns } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
+import { runSundayDigestsIfDue } from "@/lib/alerts/dispatcher";
 import { syncAllTrackedPlzs } from "./sync";
 
 const globalForScheduler = globalThis as unknown as {
@@ -68,6 +69,16 @@ export function startBackgroundSyncScheduler() {
 
   if (typeof timer.unref === "function") {
     timer.unref();
+  }
+
+  // Check every 30 min whether Sunday 18:00 Europe/Berlin weekly digests are due
+  const digestTimer = setInterval(() => {
+    runSundayDigestsIfDue().catch((err) => {
+      console.error("[MonsterDrop] Sunday digest error:", err);
+    });
+  }, 30 * 60_000);
+  if (typeof digestTimer.unref === "function") {
+    digestTimer.unref();
   }
 
   console.log(

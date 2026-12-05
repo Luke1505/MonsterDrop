@@ -5,13 +5,16 @@ import {
   ArrowUpRight,
   Bell,
   Bookmark,
+  Calendar,
   ChevronDown,
   ClipboardCopy,
+  Compass,
   MapPin,
   Plus,
   RefreshCw,
   Search,
   Smartphone,
+  Tag,
   X,
 } from "lucide-react";
 import {
@@ -25,9 +28,13 @@ import {
 import { AlertsModal } from "./AlertsModal";
 import { DealRow } from "./DealRow";
 import { FilterPopover } from "./FilterPopover";
+import { FlavorRadarView } from "./FlavorRadarView";
+import { OnlineTrayCard } from "./OnlineTrayCard";
 import { ReportDealModal } from "./ReportDealModal";
-import { StoreBadge } from "./StoreBadge";
+import { StoreLogo } from "./StoreLogo";
+import { StoreMapView } from "./StoreMapView";
 import { SyncStatusModal } from "./SyncStatusModal";
+import { WeekAndHistoryView } from "./WeekAndHistoryView";
 import type { DealsApiResponse, EnrichedDealDTO, FlavorDTO } from "./types";
 
 const PLZ_PRESETS = [
@@ -74,6 +81,9 @@ export function MonsterTrackerApp({
   const [sort, setSort] = useState<"price" | "ending" | "discount">("price");
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [onlySaved, setOnlySaved] = useState(false);
+  const [activeTab, setActiveTab] = useState<
+    "deals" | "map" | "week" | "radar"
+  >("deals");
 
   const [reportOpen, setReportOpen] = useState(false);
   const [reportRetailerId, setReportRetailerId] = useState<string | undefined>(
@@ -660,7 +670,7 @@ export function MonsterTrackerApp({
                     </div>
                     <div className="mt-3 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <StoreBadge retailer={bestToday.retailer} size="sm" />
+                        <StoreLogo retailer={bestToday.retailer} size="sm" />
                         <div className="min-w-0">
                           <div className="text-sm font-bold text-white">
                             {bestToday.retailer.name}
@@ -755,6 +765,75 @@ export function MonsterTrackerApp({
           </section>
         )}
 
+        {/* TOP VIEW NAVIGATION TABS (keeps all 6 features super clean & uncluttered) */}
+        <nav
+          aria-label="Bereiche"
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar rounded-2xl bg-[#111114] p-1.5"
+        >
+          {[
+            { id: "deals", label: "Angebote", icon: Tag, badge: computedDeals.length },
+            { id: "map", label: "Filial-Karte", icon: MapPin },
+            { id: "week", label: "Woche & Verlauf", icon: Calendar },
+            { id: "radar", label: "Sorten-Radar", icon: Compass },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id as typeof activeTab)}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
+                  active
+                    ? "bg-white text-black"
+                    : "text-zinc-400 hover:bg-white/[0.05] hover:text-white"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{tab.label}</span>
+                {tab.badge != null && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums ${
+                      active
+                        ? "bg-black/15 text-black"
+                        : "bg-white/[0.08] text-zinc-400"
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {activeTab === "map" && (
+          <StoreMapView
+            plz={plz}
+            deals={computedDeals}
+            retailers={data.retailers}
+            includePfand={includePfand}
+          />
+        )}
+
+        {activeTab === "week" && (
+          <WeekAndHistoryView
+            deals={computedDeals}
+            priceHistory={data.priceHistory || []}
+            includePfand={includePfand}
+          />
+        )}
+
+        {activeTab === "radar" && (
+          <FlavorRadarView
+            plz={plz}
+            retailers={data.retailers}
+            flavors={data.flavors}
+          />
+        )}
+
+        {activeTab === "deals" && (
+        <>
         {/* CLEAN CUSTOM-POPOVER FILTER BAR (Zero native OS select dropdowns!) */}
         <section className="flex flex-wrap items-center gap-2">
           {/* App Mode Pill Toggle (desktop; mirrored in mobile thumb bar) */}
@@ -1027,7 +1106,7 @@ export function MonsterTrackerApp({
                     className="flex items-center justify-between gap-3 rounded-2xl bg-[#111113] px-3.5 py-3 transition-colors hover:bg-[#161619]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <StoreBadge retailer={f.retailer} size="sm" />
+                      <StoreLogo retailer={f.retailer} size="sm" />
                       <div className="min-w-0">
                         <div className="truncate text-sm font-bold text-zinc-100">
                           {f.retailer.name}
@@ -1071,6 +1150,17 @@ export function MonsterTrackerApp({
               })}
             </div>
           </section>
+        )}
+
+        {/* Online 12er-Tray vs. Supermarkt Comparison */}
+        <OnlineTrayCard
+          bestLocalPerCan={bestOverall?.metrics.effectivePerCan ?? null}
+          includePfand={includePfand}
+          selectedFlavorName={
+            flavorFilter !== "all" ? flavorsMap.get(flavorFilter)?.name : undefined
+          }
+        />
+        </>
         )}
 
         <footer className="flex flex-wrap items-center justify-between gap-2 pt-6 text-xs text-zinc-600">

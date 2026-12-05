@@ -13,8 +13,9 @@ const createAlertSchema = z.object({
   maxPricePerCan: z.coerce.number().min(0.4).max(2.5),
   includeAppDeals: z.boolean().default(true),
   allowedApps: z.array(z.string()).default([]),
-  plz: z.string().min(2).max(10).default("DE"),
+  plz: z.string().min(2).max(20).default("DE"),
   flavorFilter: z.string().default("all"),
+  scheduleType: z.enum(["instant", "sunday_digest"]).default("instant"),
   channel: z.enum(["discord", "telegram", "email", "browser"]),
   target: z.string().min(1).max(500),
 });
@@ -66,6 +67,7 @@ export async function POST(req: NextRequest) {
     allowedApps: JSON.stringify(input.allowedApps),
     plz: input.plz.trim().toUpperCase() || "DE",
     flavorFilter: input.flavorFilter || "all",
+    scheduleType: input.scheduleType || "instant",
     channel: input.channel,
     target: input.target.trim(),
     enabled: true,

@@ -84,6 +84,7 @@ export const alertRules = sqliteTable("alert_rules", {
   allowedApps: text("allowed_apps").notNull().default("[]"), // JSON string[]
   plz: text("plz").notNull().default("DE"),
   flavorFilter: text("flavor_filter").notNull().default("all"),
+  scheduleType: text("schedule_type").notNull().default("instant"), // instant | sunday_digest
   channel: text("channel").notNull(), // discord | telegram | email | browser
   target: text("target").notNull(),
   enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
@@ -135,6 +136,29 @@ export const trackedPlzs = sqliteTable("tracked_plzs", {
   createdAt: text("created_at").notNull(),
 });
 
+export const flavorSightings = sqliteTable("flavor_sightings", {
+  id: text("id").primaryKey(),
+  retailerId: text("retailer_id")
+    .notNull()
+    .references(() => retailers.id),
+  flavorId: text("flavor_id")
+    .notNull()
+    .references(() => flavors.id),
+  plz: text("plz").notNull(),
+  branchHint: text("branch_hint"),
+  confirmations: integer("confirmations").notNull().default(1),
+  lastSeenAt: text("last_seen_at").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+export const nearbyStoresCache = sqliteTable("nearby_stores_cache", {
+  plz: text("plz").primaryKey(),
+  centerLat: real("center_lat").notNull(),
+  centerLon: real("center_lon").notNull(),
+  storesJson: text("stores_json").notNull(),
+  fetchedAt: text("fetched_at").notNull(),
+});
+
 export type Retailer = typeof retailers.$inferSelect;
 export type Flavor = typeof flavors.$inferSelect;
 export type Deal = typeof deals.$inferSelect;
@@ -142,3 +166,4 @@ export type AlertRule = typeof alertRules.$inferSelect;
 export type SyncRun = typeof syncRuns.$inferSelect;
 export type RetailerForecast = typeof retailerForecasts.$inferSelect;
 export type TrackedPlz = typeof trackedPlzs.$inferSelect;
+export type FlavorSighting = typeof flavorSightings.$inferSelect;

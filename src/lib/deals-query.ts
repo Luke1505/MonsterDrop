@@ -4,6 +4,7 @@ import {
   alertDeliveries,
   deals,
   flavors,
+  priceHistory,
   retailerForecasts,
   retailers,
   syncRuns,
@@ -186,6 +187,7 @@ export async function queryDealsPayload(options?: {
     allFlavors,
     rawDeals,
     rawForecasts,
+    rawHistory,
     recentSyncs,
     pendingBrowserAlerts,
   ] = await Promise.all([
@@ -193,6 +195,7 @@ export async function queryDealsPayload(options?: {
     db.select().from(flavors),
     db.select().from(deals).where(eq(deals.isActive, true)).orderBy(desc(deals.updatedAt)),
     db.select().from(retailerForecasts),
+    db.select().from(priceHistory).orderBy(desc(priceHistory.recordedDate)).limit(60),
     db.select().from(syncRuns).orderBy(desc(syncRuns.id)).limit(8),
     db
       .select()
@@ -310,6 +313,7 @@ export async function queryDealsPayload(options?: {
   return {
     deals: filtered,
     forecasts,
+    priceHistory: rawHistory.reverse(),
     stats: {
       totalDeals: filtered.length,
       todayDealsCount: filtered.filter((d) => d.validFrom <= todayStr).length,

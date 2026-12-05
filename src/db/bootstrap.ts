@@ -464,7 +464,35 @@ async function createTables() {
       last_synced_at TEXT,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS flavor_sightings (
+      id TEXT PRIMARY KEY,
+      retailer_id TEXT NOT NULL REFERENCES retailers(id),
+      flavor_id TEXT NOT NULL REFERENCES flavors(id),
+      plz TEXT NOT NULL,
+      branch_hint TEXT,
+      confirmations INTEGER NOT NULL DEFAULT 1,
+      last_seen_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS nearby_stores_cache (
+      plz TEXT PRIMARY KEY,
+      center_lat REAL NOT NULL,
+      center_lon REAL NOT NULL,
+      stores_json TEXT NOT NULL,
+      fetched_at TEXT NOT NULL
+    );
   `);
+
+  // Non-destructive column migration for existing SQLite databases
+  try {
+    await client.execute(
+      "ALTER TABLE alert_rules ADD COLUMN schedule_type TEXT NOT NULL DEFAULT 'instant'"
+    );
+  } catch {
+    // Column already exists
+  }
 }
 
 function isoOffsetDays(offsetDays: number): string {

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { ensureDbReady } from "@/db/bootstrap";
 import { alertRules } from "@/db/schema";
-import { dispatchNotification } from "@/lib/alerts/dispatcher";
+import { dispatchNotification, sendWeeklyDigestForRule } from "@/lib/alerts/dispatcher";
 import { eq } from "drizzle-orm";
 
 export async function POST(
@@ -15,6 +15,13 @@ export async function POST(
   const rule = rows[0];
   if (!rule) {
     return NextResponse.json({ error: "Alert rule not found" }, { status: 404 });
+  }
+
+  if (rule.scheduleType === "sunday_digest") {
+    const digestResult = await sendWeeklyDigestForRule(rule, true);
+    return NextResponse.json(digestResult, {
+      status: digestResult.status === "failed" ? 400 : 200,
+    });
   }
 
   const result = await dispatchNotification(rule, {

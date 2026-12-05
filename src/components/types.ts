@@ -82,9 +82,19 @@ export interface BrowserAlertDTO {
   sentAt: string;
 }
 
+export interface PriceHistoryPointDTO {
+  id: number;
+  retailerId: string;
+  recordedDate: string;
+  bestNoAppPricePerCan: number | null;
+  bestAppPricePerCan: number | null;
+  source: string;
+}
+
 export interface DealsApiResponse {
   deals: EnrichedDealDTO[];
   forecasts: RetailerForecastDTO[];
+  priceHistory: PriceHistoryPointDTO[];
   stats: {
     totalDeals: number;
     todayDealsCount: number;
@@ -108,6 +118,7 @@ export interface AlertRuleDTO {
   allowedApps: string[];
   plz: string;
   flavorFilter: string;
+  scheduleType: "instant" | "sunday_digest";
   channel: "discord" | "telegram" | "email" | "browser";
   target: string;
   enabled: boolean;

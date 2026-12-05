@@ -1,7 +1,34 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
 
 :root {
   color-scheme: dark;
+}
+
+/* Dark Leaflet map polish */
+.leaflet-container {
+  background: #0d0d10;
+  font-family: inherit;
+}
+.leaflet-control-attribution {
+  background: rgba(12, 12, 15, 0.78) !important;
+  color: #71717a !important;
+  font-size: 10px !important;
+}
+.leaflet-control-attribution a {
+  color: #a1a1aa !important;
+}
+.leaflet-bar a {
+  background-color: #16161a !important;
+  color: #f4f4f5 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.1) !important;
+}
+.leaflet-bar a:hover {
+  background-color: #24242a !important;
+}
+.monster-map-pin {
+  background: transparent;
+  border: none;
 }
 
 body {

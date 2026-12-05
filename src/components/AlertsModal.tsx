@@ -30,6 +30,7 @@ export function AlertsModal({
   const [allowedApps, setAllowedApps] = useState<string[]>([]);
   const [plz, setPlz] = useState(defaultPlz || "40547,40549");
   const [flavorFilter, setFlavorFilter] = useState("all");
+  const [scheduleType, setScheduleType] = useState<"instant" | "sunday_digest">("instant");
   const [channel, setChannel] = useState<"discord" | "telegram" | "email" | "browser">("browser");
   const [target, setTarget] = useState("browser");
   const [tgBotToken, setTgBotToken] = useState("");
@@ -100,6 +101,7 @@ export function AlertsModal({
           allowedApps: includeAppDeals ? allowedApps : [],
           plz: plz.trim() || "DE",
           flavorFilter,
+          scheduleType,
           channel,
           target: resolvedTarget,
         }),
@@ -195,7 +197,38 @@ export function AlertsModal({
           </div>
         )}
 
-        <form onSubmit={handleCreate} className="mt-4 space-y-3.5 border border-[#222] bg-[#090909] p-4">
+        <form onSubmit={handleCreate} className="mt-4 space-y-3.5 rounded-2xl bg-[#0b0b0d] p-4 ring-1 ring-white/[0.06]">
+          {/* Schedule Mode: Instant Alert vs Sunday Evening Digest */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-full bg-[#161619] p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setScheduleType("instant");
+                setName("Monster ≤ 0,85 €");
+              }}
+              className={`rounded-full py-1.5 text-xs font-bold transition-colors ${
+                scheduleType === "instant"
+                  ? "bg-white text-black"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              Sofort-Alarm (bei Preissturz)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setScheduleType("sunday_digest");
+                setName("Sonntags-Wochenvorschau");
+              }}
+              className={`rounded-full py-1.5 text-xs font-bold transition-colors ${
+                scheduleType === "sunday_digest"
+                  ? "bg-[#a3e635] text-black"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              Sonntags-Digest (So 18:00)
+            </button>
+          </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
               <label className="font-spec mb-1 block text-[10px] uppercase text-[#8a8a84]">
@@ -407,9 +440,14 @@ export function AlertsModal({
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-bold text-[#f3f3ee]">{r.name}</span>
-                      <span className="font-spec border border-[#2a2a2a] px-1.5 py-0.5 text-[10px] uppercase text-[#a6a6a0]">
+                      <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-300">
                         {r.channel}
                       </span>
+                      {r.scheduleType === "sunday_digest" && (
+                        <span className="rounded-full bg-[#a3e635]/15 px-2 py-0.5 text-[10px] font-bold text-[#a3e635]">
+                          So 18:00
+                        </span>
+                      )}
                     </div>
                     <p className="font-spec text-[11px] text-[#8a8a84]">
                       ≤ {formatEuro(r.maxPricePerCan)}/DOSE ·{" "}

@@ -20,8 +20,9 @@ import {
   formatValidityBadge,
   formatWeekdayDeDate,
 } from "@/lib/pricing";
+import { getAppGuide } from "@/lib/retailer-apps";
 import { PriceMeter } from "./PriceMeter";
-import { StoreBadge } from "./StoreBadge";
+import { StoreLogo } from "./StoreLogo";
 import type { EnrichedDealDTO, FlavorDTO } from "./types";
 
 interface DealRowProps {
@@ -125,6 +126,7 @@ export function DealRow({
   }
 
   const isTopPrice = (metrics.effectivePerCan ?? 99) <= 0.8;
+  const appGuide = getAppGuide(deal.appName || retailer.appName);
 
   return (
     <>
@@ -146,10 +148,10 @@ export function DealRow({
           }}
           className="cursor-pointer p-5"
         >
-          {/* Top Row: StoreBadge + Name + Validity + Bookmark */}
+          {/* Top Row: Real StoreLogo + Name + Validity + Bookmark */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
-              <StoreBadge retailer={retailer} size="md" />
+              <StoreLogo retailer={retailer} size="md" />
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-bold tracking-tight text-white">
@@ -204,9 +206,28 @@ export function DealRow({
             </div>
           </div>
 
-          {/* Middle: Product + App Status left, Bold Price right */}
-          <div className="mt-4 flex items-end justify-between gap-4">
-            <div className="min-w-0">
+          {/* Middle: Visible Brochure Thumbnail + Product/App Status left, Bold Price right */}
+          <div className="mt-4 flex items-end justify-between gap-3.5">
+            <div className="flex items-end gap-3 min-w-0">
+              {deal.imageUrl && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLightboxOpen(true);
+                  }}
+                  title="Prospekt-Foto vergrößern"
+                  className="hidden h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-white p-1 transition-transform hover:scale-105 sm:block"
+                >
+                  <img
+                    src={deal.imageUrl}
+                    alt={`${deal.title} bei ${retailer.name}`}
+                    loading="lazy"
+                    className="h-full w-full object-contain"
+                  />
+                </button>
+              )}
+              <div className="min-w-0">
               <h3 className="text-[15px] font-semibold leading-snug text-zinc-100">
                 {deal.title}
               </h3>
@@ -259,6 +280,7 @@ export function DealRow({
                   )}
                 </div>
               )}
+              </div>
             </div>
 
             <div className="shrink-0 text-right tabular-nums">
@@ -309,6 +331,23 @@ export function DealRow({
                     <p className="rounded-xl bg-amber-400/10 px-2.5 py-1.5 text-xs text-amber-200">
                       <strong>App-Hinweis:</strong> {deal.appCondition}
                     </p>
+                  )}
+                  {(deal.requiresApp || deal.appPrice != null) && appGuide && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/[0.04] px-3 py-2 text-xs text-zinc-300">
+                      <span>
+                        <strong className="text-white">{appGuide.appName}:</strong>{" "}
+                        {appGuide.howToUse}
+                      </span>
+                      <a
+                        href={appGuide.officialUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#a3e635] hover:underline"
+                      >
+                        App öffnen
+                        <ArrowUpRight className="h-3 w-3" />
+                      </a>
+                    </div>
                   )}
                 </div>
               </div>
