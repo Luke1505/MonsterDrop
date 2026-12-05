@@ -74,108 +74,110 @@ async function geocodePlz(
   }
 }
 
-interface PhotonFeature {
-  geometry?: { coordinates?: [number, number] };
-  properties?: {
-    osm_id?: number;
-    name?: string;
-    street?: string;
-    housenumber?: string;
+interface NominatimPlace {
+  osm_id?: number;
+  place_id?: number;
+  lat?: string;
+  lon?: string;
+  name?: string;
+  display_name?: string;
+  address?: {
+    road?: string;
+    house_number?: string;
     postcode?: string;
     city?: string;
+    town?: string;
+    village?: string;
+  };
+  extratags?: {
+    opening_hours?: string;
+    brand?: string;
   };
 }
 
 const SLEEP = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function fetchPhotonStores(
+async function fetchNominatimStores(
   lat: number,
   lon: number
 ): Promise<NearbyStoreDTO[]> {
-  // ~4km bounding box around PLZ center
+  // ~4km viewbox around PLZ center (left,top,right,bottom)
   const dLat = 0.036;
   const dLon = 0.056;
-  const bbox = `${(lon - dLon).toFixed(4)},${(lat - dLat).toFixed(4)},${(lon + dLon).toFixed(4)},${(lat + dLat).toFixed(4)}`;
+  const viewbox = `${(lon - dLon).toFixed(4)},${(lat + dLat).toFixed(4)},${(lon + dLon).toFixed(4)},${(lat - dLat).toFixed(4)}`;
 
-  const chains = [
-    "REWE",
-    "PENNY",
-    "Lidl",
-    "ALDI",
-    "EDEKA",
-    "Kaufland",
-    "Netto",
-    "Müller",
-    "ROSSMANN",
-    "trinkgut",
+  const queries = [
+    { q: "supermarket", limit: 40 },
+    { q: "Lidl", limit: 10 },
+    { q: "Penny", limit: 10 },
+    { q: "REWE", limit: 10 },
+    { q: "Aldi", limit: 10 },
+    { q: "EDEKA", limit: 10 },
+    { q: "Müller", limit: 8 },
+    { q: "trinkgut", limit: 8 },
   ];
 
   const stores: NearbyStoreDTO[] = [];
   const seen = new Set<string>();
 
-  for (let i = 0; i < chains.length; i++) {
-    const chain = chains[i];
-    if (i > 0) await SLEEP(220);
+  for (let i = 0; i < queries.length; i++) {
+    const item = queries[i];
+    if (i > 0) await SLEEP(320);
 
-    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(
-      chain
-    )}&bbox=${bbox}&lat=${lat}&lon=${lon}&limit=6&lang=de&osm_tag=shop`;
+    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
+      item.q
+    )}&format=json&addressdetails=1&extratags=1&bounded=1&viewbox=${viewbox}&limit=${item.limit}`;
 
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 6000);
-      try {
-        const res = await fetch(url, {
-          headers: {
-            "User-Agent": "MonsterDrop/1.0 (https://monsterdrop.de)",
-            Accept: "application/json",
-          },
-          signal: controller.signal,
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 7000);
+    try {
+      const res = await fetch(url, {
+        headers: {
+          "User-Agent": "MonsterDrop/1.0 (https://monsterdrop.de)",
+          "Accept-Language": "de",
+        },
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (!res.ok) continue;
+
+      const arr = (await res.json()) as NominatimPlace[];
+      for (const p of arr) {
+        if (!p.lat || !p.lon) continue;
+        const sLat = parseFloat(p.lat);
+        const sLon = parseFloat(p.lon);
+        const rawName = p.name || p.extratags?.brand || "";
+        if (!rawName) continue;
+
+        const retailerId = detectRetailerId(rawName);
+        if (retailerId === "other") continue;
+
+        const dist = haversineMeters(lat, lon, sLat, sLon);
+        if (dist > 4800) continue;
+
+        const dedupeKey = `${retailerId}:${Math.round(sLat * 1000)}:${Math.round(sLon * 1000)}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+
+        const addr = p.address || {};
+        const street = [addr.road, addr.house_number].filter(Boolean).join(" ");
+        const city = addr.city || addr.town || addr.village || "";
+        const cityPart = [addr.postcode, city].filter(Boolean).join(" ");
+        const address = [street, cityPart].filter(Boolean).join(", ") || null;
+
+        stores.push({
+          id: `osm-${p.osm_id ?? p.place_id ?? dedupeKey}`,
+          name: rawName,
+          retailerId,
+          lat: sLat,
+          lon: sLon,
+          distanceMeters: dist,
+          address,
+          openingHours: p.extratags?.opening_hours || null,
         });
-        clearTimeout(timeout);
-
-        if (res.status === 503 || res.status === 429) {
-          await SLEEP(550);
-          continue;
-        }
-        if (!res.ok) break;
-
-        const json = (await res.json()) as { features?: PhotonFeature[] };
-        for (const f of json.features || []) {
-          const coords = f.geometry?.coordinates;
-          const p = f.properties || {};
-          if (!coords || !p.name) continue;
-          const [sLon, sLat] = coords;
-          const retailerId = detectRetailerId(p.name);
-          if (retailerId === "other") continue;
-
-          const dist = haversineMeters(lat, lon, sLat, sLon);
-          if (dist > 4800) continue;
-
-          const dedupeKey = `${retailerId}:${Math.round(sLat * 1000)}:${Math.round(sLon * 1000)}`;
-          if (seen.has(dedupeKey)) continue;
-          seen.add(dedupeKey);
-
-          const street = [p.street, p.housenumber].filter(Boolean).join(" ");
-          const cityPart = [p.postcode, p.city].filter(Boolean).join(" ");
-          const address = [street, cityPart].filter(Boolean).join(", ") || null;
-
-          stores.push({
-            id: `osm-${p.osm_id ?? dedupeKey}`,
-            name: p.name,
-            retailerId,
-            lat: sLat,
-            lon: sLon,
-            distanceMeters: dist,
-            address,
-            openingHours: null,
-          });
-        }
-        break;
-      } catch {
-        clearTimeout(timeout);
-        break;
       }
+    } catch {
+      clearTimeout(timeout);
     }
   }
 
@@ -220,7 +222,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const stores = await fetchPhotonStores(center.lat, center.lon);
+  const stores = await fetchNominatimStores(center.lat, center.lon);
 
   if (stores.length > 0) {
     const now = new Date().toISOString();
