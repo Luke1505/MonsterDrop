@@ -32,19 +32,21 @@ function haversineMeters(
   return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
 
-// Fast built-in coordinates for common German PLZs (avoids extra Nominatim latency)
 const KNOWN_COORDS: Record<string, { lat: number; lon: number }> = {
-  "40547": { lat: 51.2468, lon: 6.7318 }, // Düsseldorf-Lörick / Niederkassel
-  "40549": { lat: 51.2277, lon: 6.7276 }, // Düsseldorf-Heerdt / Oberkassel
-  "40210": { lat: 51.2233, lon: 6.7876 }, // Düsseldorf-Mitte
-  "50667": { lat: 50.9383, lon: 6.9565 }, // Köln
-  "10115": { lat: 52.5323, lon: 13.3846 }, // Berlin-Mitte
-  "80331": { lat: 48.1372, lon: 11.5755 }, // München
-  "20095": { lat: 53.5511, lon: 9.9985 }, // Hamburg
-  "60311": { lat: 50.1109, lon: 8.6821 }, // Frankfurt
+  "40547": { lat: 51.2468, lon: 6.7318 },
+  "40549": { lat: 51.2277, lon: 6.7276 },
+  "40545": { lat: 51.2339, lon: 6.7536 },
+  "40210": { lat: 51.2233, lon: 6.7876 },
+  "50667": { lat: 50.9383, lon: 6.9565 },
+  "10115": { lat: 52.5323, lon: 13.3846 },
+  "80331": { lat: 48.1372, lon: 11.5755 },
+  "20095": { lat: 53.5511, lon: 9.9985 },
+  "60311": { lat: 50.1109, lon: 8.6821 },
 };
 
-async function geocodePlz(plz: string): Promise<{ lat: number; lon: number } | null> {
+async function geocodePlz(
+  plz: string
+): Promise<{ lat: number; lon: number } | null> {
   if (KNOWN_COORDS[plz]) return KNOWN_COORDS[plz];
 
   const controller = new AbortController();
@@ -72,97 +74,113 @@ async function geocodePlz(plz: string): Promise<{ lat: number; lon: number } | n
   }
 }
 
-interface OverpassElement {
-  id: number;
-  lat?: number;
-  lon?: number;
-  center?: { lat: number; lon: number };
-  tags?: Record<string, string>;
+interface PhotonFeature {
+  geometry?: { coordinates?: [number, number] };
+  properties?: {
+    osm_id?: number;
+    name?: string;
+    street?: string;
+    housenumber?: string;
+    postcode?: string;
+    city?: string;
+  };
 }
 
-async function fetchOverpassStores(
-  lat: number,
-  lon: number,
-  radiusMeters = 3200
-): Promise<NearbyStoreDTO[]> {
-  const query = `[out:json][timeout:12];
-(
-  node["shop"~"supermarket|discount|beverages|chemist"](around:${radiusMeters},${lat},${lon});
-  way["shop"~"supermarket|discount|beverages|chemist"](around:${radiusMeters},${lat},${lon});
-);
-out center tags 120;`;
+const SLEEP = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-  const endpoints = [
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
+async function fetchPhotonStores(
+  lat: number,
+  lon: number
+): Promise<NearbyStoreDTO[]> {
+  // ~4km bounding box around PLZ center
+  const dLat = 0.036;
+  const dLon = 0.056;
+  const bbox = `${(lon - dLon).toFixed(4)},${(lat - dLat).toFixed(4)},${(lon + dLon).toFixed(4)},${(lat + dLat).toFixed(4)}`;
+
+  const chains = [
+    "REWE",
+    "PENNY",
+    "Lidl",
+    "ALDI",
+    "EDEKA",
+    "Kaufland",
+    "Netto",
+    "Müller",
+    "ROSSMANN",
+    "trinkgut",
   ];
 
-  for (const endpoint of endpoints) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          "User-Agent": "MonsterDrop/1.0",
-        },
-        body: `data=${encodeURIComponent(query)}`,
-        signal: controller.signal,
-      });
-      if (!res.ok) continue;
+  const stores: NearbyStoreDTO[] = [];
+  const seen = new Set<string>();
 
-      const json = (await res.json()) as { elements?: OverpassElement[] };
-      const elements = json.elements || [];
-      const stores: NearbyStoreDTO[] = [];
-      const seen = new Set<string>();
+  for (let i = 0; i < chains.length; i++) {
+    const chain = chains[i];
+    if (i > 0) await SLEEP(220);
 
-      for (const el of elements) {
-        const sLat = el.lat ?? el.center?.lat;
-        const sLon = el.lon ?? el.center?.lon;
-        if (sLat == null || sLon == null) continue;
+    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(
+      chain
+    )}&bbox=${bbox}&lat=${lat}&lon=${lon}&limit=6&lang=de&osm_tag=shop`;
 
-        const tags = el.tags || {};
-        const rawName = tags.brand || tags.name || tags.operator || "";
-        if (!rawName) continue;
-
-        const retailerId = detectRetailerId(rawName);
-        if (retailerId === "other") continue;
-
-        const street = [tags["addr:street"], tags["addr:housenumber"]]
-          .filter(Boolean)
-          .join(" ");
-        const cityPart = [tags["addr:postcode"], tags["addr:city"]]
-          .filter(Boolean)
-          .join(" ");
-        const address = [street, cityPart].filter(Boolean).join(", ") || null;
-
-        const dedupeKey = `${retailerId}:${Math.round(sLat * 1000)}:${Math.round(sLon * 1000)}`;
-        if (seen.has(dedupeKey)) continue;
-        seen.add(dedupeKey);
-
-        stores.push({
-          id: `osm-${el.id}`,
-          name: tags.name || rawName,
-          retailerId,
-          lat: sLat,
-          lon: sLon,
-          distanceMeters: haversineMeters(lat, lon, sLat, sLon),
-          address,
-          openingHours: tags.opening_hours || null,
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 6000);
+      try {
+        const res = await fetch(url, {
+          headers: {
+            "User-Agent": "MonsterDrop/1.0 (https://monsterdrop.de)",
+            Accept: "application/json",
+          },
+          signal: controller.signal,
         });
-      }
+        clearTimeout(timeout);
 
-      stores.sort((a, b) => a.distanceMeters - b.distanceMeters);
-      return stores.slice(0, 45);
-    } catch {
-      // try next Overpass mirror
-    } finally {
-      clearTimeout(timeout);
+        if (res.status === 503 || res.status === 429) {
+          await SLEEP(550);
+          continue;
+        }
+        if (!res.ok) break;
+
+        const json = (await res.json()) as { features?: PhotonFeature[] };
+        for (const f of json.features || []) {
+          const coords = f.geometry?.coordinates;
+          const p = f.properties || {};
+          if (!coords || !p.name) continue;
+          const [sLon, sLat] = coords;
+          const retailerId = detectRetailerId(p.name);
+          if (retailerId === "other") continue;
+
+          const dist = haversineMeters(lat, lon, sLat, sLon);
+          if (dist > 4800) continue;
+
+          const dedupeKey = `${retailerId}:${Math.round(sLat * 1000)}:${Math.round(sLon * 1000)}`;
+          if (seen.has(dedupeKey)) continue;
+          seen.add(dedupeKey);
+
+          const street = [p.street, p.housenumber].filter(Boolean).join(" ");
+          const cityPart = [p.postcode, p.city].filter(Boolean).join(" ");
+          const address = [street, cityPart].filter(Boolean).join(", ") || null;
+
+          stores.push({
+            id: `osm-${p.osm_id ?? dedupeKey}`,
+            name: p.name,
+            retailerId,
+            lat: sLat,
+            lon: sLon,
+            distanceMeters: dist,
+            address,
+            openingHours: null,
+          });
+        }
+        break;
+      } catch {
+        clearTimeout(timeout);
+        break;
+      }
     }
   }
 
-  return [];
+  stores.sort((a, b) => a.distanceMeters - b.distanceMeters);
+  return stores.slice(0, 45);
 }
 
 export async function GET(req: NextRequest) {
@@ -175,7 +193,6 @@ export async function GET(req: NextRequest) {
       .map((p) => p.trim())
       .find((p) => /^\d{5}$/.test(p)) || "40547";
 
-  // Check 24-hour SQLite cache first
   const cached = await db
     .select()
     .from(nearbyStoresCache)
@@ -184,11 +201,12 @@ export async function GET(req: NextRequest) {
   const ttlMs = 24 * 60 * 60_000;
   if (cached[0]) {
     const age = Date.now() - Date.parse(cached[0].fetchedAt);
-    if (age < ttlMs) {
+    const parsed = JSON.parse(cached[0].storesJson) as NearbyStoreDTO[];
+    if (age < ttlMs && parsed.length > 0) {
       return NextResponse.json({
         plz: firstPlz,
         center: { lat: cached[0].centerLat, lon: cached[0].centerLon },
-        stores: JSON.parse(cached[0].storesJson) as NearbyStoreDTO[],
+        stores: parsed,
         cached: true,
       });
     }
@@ -202,7 +220,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const stores = await fetchOverpassStores(center.lat, center.lon);
+  const stores = await fetchPhotonStores(center.lat, center.lon);
 
   if (stores.length > 0) {
     const now = new Date().toISOString();
@@ -225,7 +243,6 @@ export async function GET(req: NextRequest) {
         },
       });
   } else if (cached[0]) {
-    // Fallback to stale cache if Overpass is momentarily busy
     return NextResponse.json({
       plz: firstPlz,
       center: { lat: cached[0].centerLat, lon: cached[0].centerLon },
