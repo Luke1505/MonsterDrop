@@ -8,10 +8,18 @@
   "visibility": "public",
   "interactiveStage": false,
   "priority": 85,
+  "homepageUrl": "https://monster.megaluke.de",
   "tags": ["Next.js", "SQLite", "Live Scraper"],
   "highlights": [
     "Multi-source live scraper (kaufDA, Marktguru, Aktionspreis) with cross-source deduplication and PLZ auto-sync",
     "Clear no-app vs. retailer-app pricing (Lidl Plus, PENNY App, REWE App), weekly calendar, and dark OSM store map",
     "Self-updating Docker + GHCR + Watchtower deployment with instant & Sunday digest alerts"
-  ]
+  ],
+  "preview": {
+    "type": "iframe",
+    "url": "https://monster.megaluke.de",
+    "title": "MonsterDrop Live",
+    "aspectRatio": "16/9",
+    "allowFullscreen": true
+  }
 }
