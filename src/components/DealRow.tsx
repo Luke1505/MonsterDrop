@@ -223,7 +223,7 @@ export function DealRow({
                     setLightboxOpen(true);
                   }}
                   title="Prospekt-Foto vergrößern"
-                  className="hidden h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-white p-1 transition-transform hover:scale-105 sm:block"
+                  className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-white p-1 transition-transform hover:scale-105 sm:h-14 sm:w-14"
                 >
                   <img
                     src={deal.imageUrl}

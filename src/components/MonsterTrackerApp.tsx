@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ClipboardCopy,
   Compass,
+  Crosshair,
   MapPin,
   Plus,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
   Tag,
   X,
 } from "lucide-react";
+import { DEFAULT_PLZ } from "@/lib/config";
 import {
   computeDealMetrics,
   formatEuro,
@@ -63,9 +65,10 @@ export function MonsterTrackerApp({
 }) {
   const [data, setData] = useState<DealsApiResponse>(initialData);
 
-  const [plz, setPlz] = useState("40547,40549");
-  const [plzInput, setPlzInput] = useState("40547,40549");
+  const [plz, setPlz] = useState(DEFAULT_PLZ);
+  const [plzInput, setPlzInput] = useState(DEFAULT_PLZ);
   const [plzPopoverOpen, setPlzPopoverOpen] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [appsPopoverOpen, setAppsPopoverOpen] = useState(false);
   const [fetchingPlz, setFetchingPlz] = useState(false);
   const [quickSyncing, setQuickSyncing] = useState(false);
@@ -212,7 +215,7 @@ export function MonsterTrackerApp({
   useEffect(() => {
     if (isFirstMount.current) {
       isFirstMount.current = false;
-      if (plz === "40547,40549") return;
+      if (plz === DEFAULT_PLZ) return;
     }
     reloadServerData(plz);
   }, [plz, reloadServerData]);
@@ -284,6 +287,39 @@ export function MonsterTrackerApp({
     setPlz(normalized);
     setPlzInput(normalized);
     setPlzPopoverOpen(false);
+  }
+
+  function detectMyLocation() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      showToast("Standortermittlung wird von diesem Browser nicht unterstützt.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const res = await fetch(
+            `/api/locate?lat=${pos.coords.latitude}&lon=${pos.coords.longitude}`
+          );
+          const json = await res.json();
+          if (!res.ok || !json.plz) {
+            showToast(json.error || "Konnte keine deutsche PLZ ermitteln.");
+            return;
+          }
+          applyPlz(json.plz);
+          showToast(`Standort erkannt: ${json.label} (${json.plz})`);
+        } catch {
+          showToast("Fehler bei der Standortermittlung.");
+        } finally {
+          setLocating(false);
+        }
+      },
+      () => {
+        setLocating(false);
+        showToast("Standort-Berechtigung wurde abgelehnt.");
+      },
+      { timeout: 8000 }
+    );
   }
 
   function toggleOwnedApp(app: string) {
@@ -523,6 +559,15 @@ export function MonsterTrackerApp({
                     className="mt-2.5 w-full rounded-full bg-[#a3e635] px-3 py-2 text-xs font-bold text-black hover:bg-[#bef264]"
                   >
                     PLZ übernehmen &amp; live laden
+                  </button>
+                  <button
+                    type="button"
+                    disabled={locating}
+                    onClick={detectMyLocation}
+                    className="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-white/[0.08] px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-white/[0.14] disabled:opacity-60"
+                  >
+                    <Crosshair className={`h-3.5 w-3.5 text-[#a3e635] ${locating ? "animate-pulse" : ""}`} />
+                    {locating ? "Ermittle Standort..." : "Meinen Standort verwenden"}
                   </button>
                   <div className="mt-2.5 space-y-0.5 border-t border-white/[0.06] pt-2">
                     {PLZ_PRESETS.map((p) => (

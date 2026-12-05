@@ -13,6 +13,18 @@ interface AlertsModalProps {
   defaultPlz: string;
 }
 
+function getOrCreateClientToken(): string {
+  if (typeof window === "undefined") return "";
+  const existing = localStorage.getItem("mp_clientToken");
+  if (existing && existing.length >= 16) return existing;
+  const fresh =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? `${crypto.randomUUID()}-${Math.random().toString(36).slice(2, 10)}`
+      : `tok-${Date.now()}-${Math.random().toString(36).slice(2, 16)}`;
+  localStorage.setItem("mp_clientToken", fresh);
+  return fresh;
+}
+
 export function AlertsModal({
   open,
   onClose,
@@ -41,7 +53,9 @@ export function AlertsModal({
   const loadAlerts = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/alerts");
+      const res = await fetch("/api/alerts", {
+        headers: { "x-client-token": getOrCreateClientToken() },
+      });
       const data = await res.json();
       setRules(data.rules || []);
       setDeliveries(data.deliveries || []);
@@ -93,7 +107,10 @@ export function AlertsModal({
 
       const res = await fetch("/api/alerts", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-client-token": getOrCreateClientToken(),
+        },
         body: JSON.stringify({
           name,
           maxPricePerCan: parseFloat(maxPrice.replace(",", ".")),
@@ -128,7 +145,10 @@ export function AlertsModal({
 
   async function handleTest(rule: AlertRuleDTO) {
     setFeedback(null);
-    const res = await fetch(`/api/alerts/${rule.id}/test`, { method: "POST" });
+    const res = await fetch(`/api/alerts/${rule.id}/test`, {
+      method: "POST",
+      headers: { "x-client-token": getOrCreateClientToken() },
+    });
     const data = await res.json();
     if (rule.channel === "browser" && res.ok) {
       if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
@@ -144,14 +164,20 @@ export function AlertsModal({
   async function handleToggle(rule: AlertRuleDTO) {
     await fetch(`/api/alerts/${rule.id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-client-token": getOrCreateClientToken(),
+      },
       body: JSON.stringify({ enabled: !rule.enabled }),
     });
     await loadAlerts();
   }
 
   async function handleDelete(id: string) {
-    await fetch(`/api/alerts/${id}`, { method: "DELETE" });
+    await fetch(`/api/alerts/${id}`, {
+      method: "DELETE",
+      headers: { "x-client-token": getOrCreateClientToken() },
+    });
     await loadAlerts();
   }
 

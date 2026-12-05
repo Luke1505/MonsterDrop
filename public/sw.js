@@ -1,4 +1,4 @@
-const CACHE_NAME = "monster-deals-v1";
+const CACHE_NAME = "monsterdrop-v2";
 const STATIC_ASSETS = ["/", "/manifest.json", "/icon.svg"];
 
 self.addEventListener("install", (event) => {

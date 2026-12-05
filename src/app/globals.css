@@ -35,6 +35,9 @@
   width: auto !important;
   height: auto !important;
 }
+.monster-map-pin:hover {
+  z-index: 2000 !important;
+}
 .monster-map-pin-inner {
   display: inline-flex;
   align-items: center;

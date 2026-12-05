@@ -5,8 +5,9 @@ import { db } from "@/db";
 import { ensureDbReady } from "@/db/bootstrap";
 import { alertDeliveries, alertRules, deals } from "@/db/schema";
 import { evaluateAlertsForDeals } from "@/lib/alerts/dispatcher";
+import { extractOwnerToken, maskAlertTarget } from "@/lib/alerts/privacy";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 
 const createAlertSchema = z.object({
   name: z.string().min(2).max(80),
@@ -20,16 +21,37 @@ const createAlertSchema = z.object({
   target: z.string().min(1).max(500),
 });
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   await ensureDbReady();
-  const [rules, deliveries] = await Promise.all([
-    db.select().from(alertRules).orderBy(desc(alertRules.createdAt)),
-    db.select().from(alertDeliveries).orderBy(desc(alertDeliveries.id)).limit(25),
-  ]);
+  const ownerToken = extractOwnerToken(req);
+
+  // Without a client token, return empty list so no other user's alerts are exposed
+  if (!ownerToken) {
+    return NextResponse.json({ rules: [], deliveries: [] });
+  }
+
+  const rules = await db
+    .select()
+    .from(alertRules)
+    .where(eq(alertRules.ownerToken, ownerToken))
+    .orderBy(desc(alertRules.createdAt));
+
+  const ruleIds = rules.map((r) => r.id);
+  const deliveries =
+    ruleIds.length > 0
+      ? await db
+          .select()
+          .from(alertDeliveries)
+          .where(inArray(alertDeliveries.alertRuleId, ruleIds))
+          .orderBy(desc(alertDeliveries.id))
+          .limit(25)
+      : [];
 
   return NextResponse.json({
     rules: rules.map((r) => ({
       ...r,
+      ownerToken: undefined,
+      target: maskAlertTarget(r.channel, r.target),
       allowedApps: JSON.parse(r.allowedApps || "[]") as string[],
     })),
     deliveries,
@@ -45,6 +67,15 @@ export async function POST(req: NextRequest) {
     );
   }
   await ensureDbReady();
+
+  const ownerToken = extractOwnerToken(req);
+  if (!ownerToken) {
+    return NextResponse.json(
+      { error: "Client-Token fehlt. Bitte Seite neu laden." },
+      { status: 400 }
+    );
+  }
+
   const body = await req.json().catch(() => ({}));
   const parsed = createAlertSchema.safeParse(body);
 
@@ -61,6 +92,7 @@ export async function POST(req: NextRequest) {
 
   const rule = {
     id,
+    ownerToken,
     name: input.name.trim(),
     maxPricePerCan: Math.round(input.maxPricePerCan * 100) / 100,
     includeAppDeals: input.includeAppDeals,
@@ -77,13 +109,17 @@ export async function POST(req: NextRequest) {
 
   await db.insert(alertRules).values(rule);
 
-  // Evaluate immediately against active non-seed deals (or all active deals)
   const activeDeals = await db.select().from(deals).where(eq(deals.isActive, true));
   const triggered = await evaluateAlertsForDeals(activeDeals);
 
   return NextResponse.json(
     {
-      rule: { ...rule, allowedApps: input.allowedApps },
+      rule: {
+        ...rule,
+        ownerToken: undefined,
+        target: maskAlertTarget(rule.channel, rule.target),
+        allowedApps: input.allowedApps,
+      },
       triggeredImmediately: triggered,
     },
     { status: 201 }

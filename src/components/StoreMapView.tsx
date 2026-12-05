@@ -49,6 +49,7 @@ export function StoreMapView({
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<import("leaflet").Map | null>(null);
   const markersLayerRef = useRef<import("leaflet").LayerGroup | null>(null);
+  const storeItemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const retailerMap = useMemo(
     () => new Map(retailers.map((r) => [r.id, r])),
@@ -186,6 +187,8 @@ export function StoreMapView({
         }).addTo(layer);
         marker.on("click", () => {
           setSelectedStoreId(store.id);
+          const el = storeItemRefs.current.get(store.id);
+          el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
         });
       }
     }
@@ -221,7 +224,7 @@ export function StoreMapView({
             Filial-Karte rund um {resolvedPlz}
           </h2>
           <p className="text-xs text-zinc-400">
-            Echte Supermärkte im 3,2 km Umkreis (OpenStreetMap) · Grün = heute im Angebot, Blau = ab nächster Woche
+            Echte Supermärkte im 4,8 km Umkreis (OpenStreetMap) · Grün = heute im Angebot, Blau = ab nächster Woche
           </p>
         </div>
 
@@ -277,6 +280,10 @@ export function StoreMapView({
               return (
                 <div
                   key={store.id}
+                  ref={(node) => {
+                    if (node) storeItemRefs.current.set(store.id, node);
+                    else storeItemRefs.current.delete(store.id);
+                  }}
                   role="button"
                   tabIndex={0}
                   onClick={() => focusStore(store)}

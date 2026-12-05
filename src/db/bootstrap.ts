@@ -485,13 +485,16 @@ async function createTables() {
     );
   `);
 
-  // Non-destructive column migration for existing SQLite databases
-  try {
-    await client.execute(
-      "ALTER TABLE alert_rules ADD COLUMN schedule_type TEXT NOT NULL DEFAULT 'instant'"
-    );
-  } catch {
-    // Column already exists
+  // Non-destructive column migrations for existing SQLite databases
+  for (const stmt of [
+    "ALTER TABLE alert_rules ADD COLUMN schedule_type TEXT NOT NULL DEFAULT 'instant'",
+    "ALTER TABLE alert_rules ADD COLUMN owner_token TEXT NOT NULL DEFAULT 'legacy'",
+  ]) {
+    try {
+      await client.execute(stmt);
+    } catch {
+      // Column already exists
+    }
   }
 }
 

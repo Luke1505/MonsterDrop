@@ -76,6 +76,7 @@ export const priceHistory = sqliteTable("price_history", {
 
 export const alertRules = sqliteTable("alert_rules", {
   id: text("id").primaryKey(),
+  ownerToken: text("owner_token").notNull().default("legacy"),
   name: text("name").notNull(),
   maxPricePerCan: real("max_price_per_can").notNull(),
   includeAppDeals: integer("include_app_deals", { mode: "boolean" })

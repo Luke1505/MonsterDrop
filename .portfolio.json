@@ -1,0 +1,17 @@
+{
+  "$schema": "https://megaluke.de/portfolio.schema.json",
+  "enabled": true,
+  "title": "MonsterDrop",
+  "tagline": "Live German Monster Energy deal tracker separating no-app vs. supermarket-app prices.",
+  "description": "Self-updating Next.js & SQLite PWA tracking live Monster Energy sales across German supermarkets (REWE, PENNY, Lidl, Kaufland, EDEKA, Netto, ALDI) with explicit app-only vs. no-app price splits, interactive OpenStreetMap store map, community flavor radar, and Discord/Telegram price alerts.",
+  "category": "tools",
+  "visibility": "public",
+  "interactiveStage": false,
+  "priority": 85,
+  "tags": ["Next.js", "SQLite", "Live Scraper"],
+  "highlights": [
+    "Multi-source live scraper (kaufDA, Marktguru, Aktionspreis) with cross-source deduplication and PLZ auto-sync",
+    "Clear no-app vs. retailer-app pricing (Lidl Plus, PENNY App, REWE App), weekly calendar, and dark OSM store map",
+    "Self-updating Docker + GHCR + Watchtower deployment with instant & Sunday digest alerts"
+  ]
+}

@@ -12,6 +12,7 @@ import {
   isMonsterEnergyProduct,
   toBerlinIsoDate,
 } from "../scrapers/parser";
+import { maskAlertTarget } from "../alerts/privacy";
 
 describe("pricing calculations", () => {
   it("computes dual pricing correctly for no_app vs with_app modes", () => {
@@ -149,5 +150,25 @@ describe("German grocery NLP parser", () => {
 
     // 23:00 UTC in winter is 00:00 next day in Europe/Berlin (CET UTC+1)
     assert.equal(toBerlinIsoDate("2026-12-06T23:00:00.000+0000"), "2026-12-07");
+  });
+});
+
+describe("alert privacy masking", () => {
+  it("never leaks raw Discord webhook secrets, Telegram bot tokens, or full emails", () => {
+    const discord = maskAlertTarget(
+      "discord",
+      "https://discord.com/api/webhooks/123456789012/SUPER_SECRET_TOKEN"
+    );
+    assert.equal(discord.includes("SUPER_SECRET_TOKEN"), false);
+
+    const tg = maskAlertTarget(
+      "telegram",
+      JSON.stringify({ botToken: "99999:SECRET_BOT", chatId: "123456789" })
+    );
+    assert.equal(tg.includes("SECRET_BOT"), false);
+    assert.equal(tg.includes("6789"), true);
+
+    const email = maskAlertTarget("email", "luke@example.com");
+    assert.equal(email, "lu***@example.com");
   });
 });
