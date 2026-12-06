@@ -24,6 +24,7 @@ import {
   formatEuro,
   formatShortDeDate,
   formatWeekdayDeDate,
+  getBerlinDateStr,
   getPlzRegionLabel,
   type AppMode,
 } from "@/lib/pricing";
@@ -414,7 +415,7 @@ export function MonsterTrackerApp({
     savedIds,
   ]);
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getBerlinDateStr(0);
   const todayDeals = useMemo(
     () => computedDeals.filter((d) => d.validFrom <= todayStr),
     [computedDeals, todayStr]
@@ -738,7 +739,7 @@ export function MonsterTrackerApp({
                         <strong className="text-[#a3e635]">
                           Warten spart {formatEuro(waitSavingPerCan * 12)}
                         </strong>{" "}
-                        bei 12 Dosen ab {formatWeekdayDeDate(bestUpcoming.validFrom)}.
+                        bei 12 Dosen ab {formatWeekdayDeDate(bestUpcoming.validFrom)}
                       </div>
                     )}
                   </div>
@@ -755,7 +756,7 @@ export function MonsterTrackerApp({
                         </div>
                       </div>
                       <div>
-                        <div className="text-zinc-500">Ab nächster Woche</div>
+                        <div className="text-zinc-500">Demnächst</div>
                         <div className="mt-0.5 text-lg font-bold text-sky-400">
                           {upcomingDeals.length} Vorschau
                         </div>
@@ -1070,7 +1071,7 @@ export function MonsterTrackerApp({
               </p>
               <p className="mt-1 text-xs text-zinc-400">
                 {upcomingDeals.length > 0
-                  ? `Unten stehen bereits ${upcomingDeals.length} Drops ab nächster Woche.`
+                  ? `Unten stehen bereits ${upcomingDeals.length} kommende Drops in der Vorschau.`
                   : "Filter zurücksetzen oder ein Laden-Angebot melden."}
               </p>
               <button
@@ -1104,7 +1105,7 @@ export function MonsterTrackerApp({
           <section>
             <div className="mb-4 flex items-baseline justify-between">
               <h2 className="font-display text-lg uppercase tracking-wide text-white">
-                Ab nächster Woche
+                Demnächst
                 <span className="ml-2 font-sans text-xs font-semibold text-sky-400">
                   Vorschau · {upcomingDeals.length}
                 </span>

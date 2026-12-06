@@ -89,6 +89,18 @@ function deduplicateDeals(
     const matchIndex = merged.findIndex((existing) => {
       if (existing.retailerId !== candidate.retailerId) return false;
       const existBucket = existing.validFrom > todayStr ? "upcoming" : "today";
+      const existPerCan = getBestPerCan(existing);
+
+      // Same retailer + exact same end date (same weekly flyer) + same pack/price -> always merge
+      // even if one provider starts Monday and another starts Thursday!
+      if (
+        existing.validTo === candidate.validTo &&
+        existing.packSize === candidate.packSize &&
+        Math.abs(existPerCan - candPerCan) <= 0.04
+      ) {
+        return true;
+      }
+
       if (existBucket !== candBucket) return false;
 
       // Exact same pack size in the same week -> always merge (either duplicate or normal+app split!)
@@ -97,7 +109,6 @@ function deduplicateDeals(
       }
 
       // Different pack size label, but virtually the same per-can price (within 4 cents) -> duplicate!
-      const existPerCan = getBestPerCan(existing);
       if (Math.abs(existPerCan - candPerCan) <= 0.04) {
         return true;
       }
@@ -122,11 +133,21 @@ function deduplicateDeals(
       if (regularSalePrice == null && candidate.regularSalePrice != null) {
         regularSalePrice = candidate.regularSalePrice;
       }
-      if (appPrice == null && candidate.appPrice != null) {
+      if (
+        appPrice == null &&
+        candidate.appPrice != null &&
+        (regularSalePrice == null || candidate.appPrice < regularSalePrice)
+      ) {
         appPrice = candidate.appPrice;
         appName = appName || candidate.appName;
         appCondition = appCondition || candidate.appCondition;
       }
+    }
+
+    if (regularSalePrice != null && appPrice != null && appPrice >= regularSalePrice) {
+      appPrice = null;
+      appName = null;
+      appCondition = null;
     }
 
     const requiresApp = regularSalePrice == null && appPrice != null;
@@ -146,8 +167,8 @@ function deduplicateDeals(
           : candidate.description,
       flavorSlugs: mergeFlavorLists(base.flavorSlugs, candidate.flavorSlugs),
       plzScope: mergeScopes(base.plzScope, candidate.plzScope),
-      validFrom: base.validFrom < candidate.validFrom ? base.validFrom : candidate.validFrom,
-      validTo: base.validTo > candidate.validTo ? base.validTo : candidate.validTo,
+      validFrom: base.validFrom,
+      validTo: base.validTo,
       confirmations: Math.max(base.confirmations, candidate.confirmations),
       metrics: computeDealMetrics(
         {
@@ -236,11 +257,14 @@ export async function queryDealsPayload(options?: {
       rawDeal.regularSalePrice / pack >= MIN_PLAUSIBLE_PRICE_PER_CAN
         ? rawDeal.regularSalePrice
         : null;
-    const sanitizedApp =
+    let sanitizedApp =
       rawDeal.appPrice != null &&
       rawDeal.appPrice / pack >= MIN_PLAUSIBLE_PRICE_PER_CAN
         ? rawDeal.appPrice
         : null;
+    if (sanitizedRegular != null && sanitizedApp != null && sanitizedApp >= sanitizedRegular) {
+      sanitizedApp = null;
+    }
     if (sanitizedRegular == null && sanitizedApp == null) continue;
 
     const deal = {

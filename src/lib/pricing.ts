@@ -323,12 +323,26 @@ export function matchesPlzScope(plzScope: string, userPlz?: string | null): bool
   return false;
 }
 
-export function getDaysRemaining(validTo: string): number {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const end = new Date(`${validTo}T00:00:00`);
-  const diff = end.getTime() - today.getTime();
-  return Math.ceil(diff / (1000 * 60 * 60 * 24));
+export function getBerlinDateStr(offsetDays = 0, baseDate = new Date()): string {
+  const dt = new Date(baseDate.getTime() + offsetDays * 86_400_000);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Berlin",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(dt);
+  const y = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const m = parts.find((p) => p.type === "month")?.value ?? "01";
+  const d = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${y}-${m}-${d}`;
+}
+
+export function getDaysRemaining(validTo: string, baseDate = new Date()): number {
+  const todayStr = getBerlinDateStr(0, baseDate);
+  const startMs = Date.parse(`${todayStr}T12:00:00Z`);
+  const endMs = Date.parse(`${validTo}T12:00:00Z`);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return 0;
+  return Math.round((endMs - startMs) / 86_400_000);
 }
 
 const DE_WEEKDAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
@@ -340,18 +354,22 @@ export function formatWeekdayDeDate(isoDate: string): string {
   return `${wd}, ${formatShortDeDate(isoDate)}`;
 }
 
-export function formatValidityBadge(validFrom: string, validTo: string): {
+export function formatValidityBadge(
+  validFrom: string,
+  validTo: string,
+  baseDate = new Date()
+): {
   text: string;
   urgent: boolean;
   upcoming: boolean;
   expired: boolean;
 } {
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getBerlinDateStr(0, baseDate);
   if (validTo < todayStr) {
     return { text: "Abgelaufen", urgent: false, upcoming: false, expired: true };
   }
   if (validFrom > todayStr) {
-    const startDays = getDaysRemaining(validFrom);
+    const startDays = getDaysRemaining(validFrom, baseDate);
     if (startDays === 1) {
       return {
         text: `Ab morgen (${formatWeekdayDeDate(validFrom)})`,
@@ -367,7 +385,7 @@ export function formatValidityBadge(validFrom: string, validTo: string): {
       expired: false,
     };
   }
-  const days = getDaysRemaining(validTo);
+  const days = getDaysRemaining(validTo, baseDate);
   if (days === 0) return { text: "Nur noch heute!", urgent: true, upcoming: false, expired: false };
   if (days === 1) return { text: "Bis morgen", urgent: true, upcoming: false, expired: false };
   return {

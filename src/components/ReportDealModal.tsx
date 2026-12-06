@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import { formatEuro, ratePricePerCan } from "@/lib/pricing";
+import { formatEuro, getBerlinDateStr, ratePricePerCan } from "@/lib/pricing";
 import type { FlavorDTO, RetailerDTO } from "./types";
 
 interface ReportDealModalProps {
@@ -26,8 +26,8 @@ export function ReportDealModal({
   defaultRetailerId,
   onCreated,
 }: ReportDealModalProps) {
-  const today = new Date().toISOString().slice(0, 10);
-  const nextSat = new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10);
+  const today = getBerlinDateStr(0);
+  const nextSat = getBerlinDateStr(5);
 
   const [retailerId, setRetailerId] = useState(defaultRetailerId || "rewe");
   const [pricingKind, setPricingKind] = useState<PricingKind>("both");

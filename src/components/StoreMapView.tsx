@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Clock, MapPin, Navigation, RefreshCw } from "lucide-react";
-import { formatEuro, formatWeekdayDeDate } from "@/lib/pricing";
+import { formatEuro, formatWeekdayDeDate, getBerlinDateStr } from "@/lib/pricing";
 import { StoreLogo } from "./StoreLogo";
 import type { EnrichedDealDTO, RetailerDTO } from "./types";
 
@@ -57,7 +57,7 @@ export function StoreMapView({
   );
 
   // Best deal per retailer (prioritize active TODAY deals over upcoming next-week deals)
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getBerlinDateStr(0);
   const bestDealByRetailer = useMemo(() => {
     const map = new Map<string, EnrichedDealDTO>();
     for (const d of deals) {

@@ -416,7 +416,5 @@ export function toIsoDate(input?: string | null, fallbackOffsetDays = 0): string
       return `${year}-${month}-${day}`;
     }
   }
-  const d = new Date();
-  d.setDate(d.getDate() + fallbackOffsetDays);
-  return d.toISOString().slice(0, 10);
+  return toBerlinIsoDate(new Date(Date.now() + fallbackOffsetDays * 86_400_000).toISOString());
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { ensureDbReady } from "@/db/bootstrap";
 import { deals, syncRuns, trackedPlzs } from "@/db/schema";
+import { getBerlinDateStr } from "@/lib/pricing";
 import { desc, eq, sql } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     await ensureDbReady();
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getBerlinDateStr(0);
 
     const [dealCountRows, plzCountRows, lastSyncRows] = await Promise.all([
       db

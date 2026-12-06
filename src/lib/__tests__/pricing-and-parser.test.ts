@@ -2,7 +2,9 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   computeDealMetrics,
+  formatValidityBadge,
   getAldiRegionForPlz,
+  getBerlinDateStr,
   matchesPlzScope,
 } from "../pricing";
 import {
@@ -191,6 +193,13 @@ describe("German grocery NLP parser", () => {
     // 23:00 UTC in winter is 00:00 next day in Europe/Berlin (CET UTC+1)
     assert.equal(toBerlinIsoDate("2026-12-06T23:00:00.000+0000"), "2026-12-07");
     assert.equal(toBerlinIsoDate("2026-12-06T23:00:00Z"), "2026-12-07");
+
+    // 00:15 Monday CET (23:15 Sunday UTC) must already treat Monday 07.12. deals as active today!
+    const mondayAfterMidnightCet = new Date("2026-12-06T23:15:00Z");
+    assert.equal(getBerlinDateStr(0, mondayAfterMidnightCet), "2026-12-07");
+    const lidlBadge = formatValidityBadge("2026-12-07", "2026-12-12", mondayAfterMidnightCet);
+    assert.equal(lidlBadge.upcoming, false);
+    assert.equal(lidlBadge.text, "Bis Sa, 12.12.");
   });
 });
 

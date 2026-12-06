@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { Calendar, TrendingDown } from "lucide-react";
-import { formatEuro, formatShortDeDate } from "@/lib/pricing";
+import { formatEuro, formatShortDeDate, getBerlinDateStr } from "@/lib/pricing";
 import { StoreLogo } from "./StoreLogo";
 import type { EnrichedDealDTO, PriceHistoryPointDTO } from "./types";
 
@@ -21,18 +21,16 @@ export function WeekAndHistoryView({
 }: WeekAndHistoryViewProps) {
   const pfandAdd = includePfand ? 0.25 : 0;
 
-  // Build next 8 days starting today
+  // Build next 8 days starting today (Europe/Berlin)
   const days = useMemo(() => {
     const arr: Array<{ iso: string; weekday: string; label: string; isToday: boolean }> = [];
-    const base = new Date();
-    base.setHours(12, 0, 0, 0);
     for (let i = 0; i < 8; i++) {
-      const d = new Date(base.getTime() + i * 86400_000);
-      const iso = d.toISOString().slice(0, 10);
+      const iso = getBerlinDateStr(i);
+      const d = new Date(`${iso}T12:00:00Z`);
       arr.push({
         iso,
-        weekday: DE_DAYS[d.getDay()],
-        label: `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.`,
+        weekday: DE_DAYS[d.getUTCDay()],
+        label: formatShortDeDate(iso),
         isToday: i === 0,
       });
     }

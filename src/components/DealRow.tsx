@@ -244,7 +244,7 @@ export function DealRow({
                     <Smartphone className="h-3 w-3" />
                     Nur mit {deal.appName || "App"}
                   </span>
-                ) : appCan != null && regularCan != null ? (
+                ) : appCan != null && regularCan != null && appCan < regularCan ? (
                   <>
                     {deal.appCondition && /bonus|cashback|guthaben/i.test(deal.appCondition) ? (
                       <>
