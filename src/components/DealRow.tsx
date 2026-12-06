@@ -246,13 +246,29 @@ export function DealRow({
                   </span>
                 ) : appCan != null && regularCan != null ? (
                   <>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#a3e635]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#a3e635] tabular-nums">
-                      <Smartphone className="h-3 w-3" />
-                      {deal.appName || "App"} {formatEuro(appCan)}
-                    </span>
-                    <span className="rounded-full bg-white/[0.07] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300 tabular-nums">
-                      Ohne App {formatEuro(regularCan)}
-                    </span>
+                    {deal.appCondition && /bonus|cashback|guthaben/i.test(deal.appCondition) ? (
+                      <>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#a3e635]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#a3e635] tabular-nums">
+                          <Smartphone className="h-3 w-3" />
+                          {/rewe\s*bonus/i.test(deal.appCondition)
+                            ? `REWE Bonus · eff. ${formatEuro(appCan)}`
+                            : `${deal.appName || "App"}-Bonus · eff. ${formatEuro(appCan)}`}
+                        </span>
+                        <span className="rounded-full bg-white/[0.07] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300 tabular-nums">
+                          Kasse {formatEuro(regularCan)}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#a3e635]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#a3e635] tabular-nums">
+                          <Smartphone className="h-3 w-3" />
+                          {deal.appName || "App"} {formatEuro(appCan)}
+                        </span>
+                        <span className="rounded-full bg-white/[0.07] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300 tabular-nums">
+                          Ohne App {formatEuro(regularCan)}
+                        </span>
+                      </>
+                    )}
                   </>
                 ) : (
                   <span className="rounded-full bg-white/[0.07] px-2.5 py-0.5 text-[11px] font-semibold text-zinc-200">

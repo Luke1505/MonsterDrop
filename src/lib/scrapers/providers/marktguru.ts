@@ -1,11 +1,12 @@
 import {
+  MIN_PLAUSIBLE_PRICE_PER_CAN,
   detectAppPricing,
   detectFlavorsAndLine,
   detectPackAndVolume,
   detectRetailerId,
   isMonsterEnergyProduct,
   parseDePrice,
-  toIsoDate,
+  toBerlinIsoDate,
   type ScrapedDeal,
 } from "../parser";
 
@@ -74,26 +75,33 @@ export async function fetchMarktguruDeals(plz: string): Promise<ScrapedDeal[]> {
       const price = parseDePrice(item.price);
       if (!price) continue;
 
-      const titleParts = [
-        item.brand?.name,
-        item.product?.name,
-      ].filter(Boolean);
-      const title =
-        titleParts.length > 0
-          ? titleParts.join(" ")
-          : item.description?.split("\n")[0]?.slice(0, 80) || "Monster Energy Drink";
+      const brandName = (item.brand?.name || "").trim();
+      const productName = (item.product?.name || "").trim();
+      let title = "Monster Energy Drink";
+      if (brandName && productName) {
+        if (productName.toLowerCase().startsWith(brandName.toLowerCase())) {
+          title = productName;
+        } else if (
+          brandName.toLowerCase().endsWith("energy") &&
+          productName.toLowerCase().startsWith("energy ")
+        ) {
+          title = `${brandName} ${productName.slice("energy ".length)}`;
+        } else {
+          title = `${brandName} ${productName}`;
+        }
+      } else if (brandName || productName) {
+        title = brandName || productName;
+      } else if (item.description) {
+        title = item.description.split("\n")[0]?.slice(0, 80) || "Monster Energy Drink";
+      }
       const description = item.description || "";
 
       if (!isMonsterEnergyProduct(title, description)) continue;
 
       const advertiserName = item.advertisers?.[0]?.name || "Anderer Markt";
-      const retailerId = detectRetailerId(advertiserName);
       const fullText = `${title} ${description}`;
+      const retailerId = detectRetailerId(advertiserName, fullText);
 
-      const apiLoyalty = Boolean(
-        item.requiresLoyalityMembership || item.requiresLoyaltyMembership
-      );
-      const pricing = detectAppPricing(fullText, retailerId, price, apiLoyalty);
       const parsedPack = detectPackAndVolume(fullText);
       const packSize =
         typeof item.quantity === "number" && item.quantity >= 1 && item.quantity <= 24
@@ -107,15 +115,20 @@ export async function fetchMarktguruDeals(plz: string): Promise<ScrapedDeal[]> {
               ? Math.round(item.volume * 1000)
               : parsedPack.canVolumeMl
           : parsedPack.canVolumeMl;
+
+      // Guard against bogus prices (e.g. < €0.45/can or > €3.99/can)
+      const perCan = price / packSize;
+      if (perCan < MIN_PLAUSIBLE_PRICE_PER_CAN || perCan > 3.99) continue;
+
+      const apiLoyalty = Boolean(
+        item.requiresLoyalityMembership || item.requiresLoyaltyMembership
+      );
+      const pricing = detectAppPricing(fullText, retailerId, price, apiLoyalty, packSize);
       const { flavorSlugs, productLine } = detectFlavorsAndLine(fullText);
 
-      // Guard against bogus prices (e.g. > €4/can unless multipack)
-      const perCan = price / packSize;
-      if (perCan < 0.35 || perCan > 3.99) continue;
-
       const validity = item.validityDates?.[0];
-      const validFrom = toIsoDate(validity?.from, 0);
-      const validTo = toIsoDate(validity?.to, 6);
+      const validFrom = toBerlinIsoDate(validity?.from, 0);
+      const validTo = toBerlinIsoDate(validity?.to, 6);
 
       const uvp = parseDePrice(item.oldPrice);
 

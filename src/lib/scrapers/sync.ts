@@ -16,7 +16,7 @@ import {
 } from "./providers/aktionspreis";
 import { fetchKaufdaDeals } from "./providers/kaufda";
 import { fetchMarktguruDeals } from "./providers/marktguru";
-import type { ScrapedDeal } from "./parser";
+import { toBerlinIsoDate, type ScrapedDeal } from "./parser";
 import { and, eq, lt } from "drizzle-orm";
 
 export interface SyncProviderSummary {
@@ -167,7 +167,7 @@ export async function runLiveSync(plzInput?: string): Promise<SyncSummary> {
   const plzs = parsedPlzs.length > 0 ? parsedPlzs : ["40547", "40549"];
   const plz = plzs.join(",");
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = toBerlinIsoDate(new Date().toISOString());
 
   // Deactivate expired offers
   await db

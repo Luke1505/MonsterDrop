@@ -16,6 +16,11 @@ import {
   type AppMode,
 } from "@/lib/pricing";
 import type { DealsApiResponse, EnrichedDealDTO } from "@/components/types";
+import {
+  MIN_PLAUSIBLE_PRICE_PER_CAN,
+  detectRetailerId,
+  toBerlinIsoDate,
+} from "@/lib/scrapers/parser";
 import { desc, eq } from "drizzle-orm";
 
 const SOURCE_PRIORITY: Record<string, number> = {
@@ -206,12 +211,46 @@ export async function queryDealsPayload(options?: {
   ]);
 
   const retailerMap = new Map(allRetailers.map((r) => [r.id, r]));
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = toBerlinIsoDate(new Date().toISOString());
 
   const matchingDeals: EnrichedDealDTO[] = [];
-  for (const deal of rawDeals) {
-    if (deal.source === "seed") continue;
-    if (deal.validTo < todayStr) continue;
+  for (const rawDeal of rawDeals) {
+    if (rawDeal.source === "seed") continue;
+    if (rawDeal.validTo < todayStr) continue;
+
+    // Defense-in-depth sanitizer for legacy/corrupted DB rows before a re-sync runs:
+    // 1) Remap "other" rows that clearly belong to a known chain via appName/description
+    // 2) Drop implausible sub-€0.45/can prices (e.g. mistakenly parsed €0.10 cashback)
+    let effectiveRetailerId = rawDeal.retailerId;
+    if (effectiveRetailerId === "other") {
+      const inferred = detectRetailerId(
+        "",
+        `${rawDeal.appName || ""} ${rawDeal.appCondition || ""} ${rawDeal.description || ""}`
+      );
+      if (inferred !== "other") effectiveRetailerId = inferred;
+    }
+
+    const pack = Math.max(1, rawDeal.packSize || 1);
+    const sanitizedRegular =
+      rawDeal.regularSalePrice != null &&
+      rawDeal.regularSalePrice / pack >= MIN_PLAUSIBLE_PRICE_PER_CAN
+        ? rawDeal.regularSalePrice
+        : null;
+    const sanitizedApp =
+      rawDeal.appPrice != null &&
+      rawDeal.appPrice / pack >= MIN_PLAUSIBLE_PRICE_PER_CAN
+        ? rawDeal.appPrice
+        : null;
+    if (sanitizedRegular == null && sanitizedApp == null) continue;
+
+    const deal = {
+      ...rawDeal,
+      retailerId: effectiveRetailerId,
+      regularSalePrice: sanitizedRegular,
+      appPrice: sanitizedApp,
+      requiresApp: sanitizedRegular == null && sanitizedApp != null,
+    };
+
     const retailer = retailerMap.get(deal.retailerId);
     if (!retailer) continue;
     if (!matchesPlzScope(deal.plzScope, plz)) continue;

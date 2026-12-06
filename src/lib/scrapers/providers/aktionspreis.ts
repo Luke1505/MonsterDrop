@@ -138,7 +138,6 @@ export async function fetchAktionspreisData(): Promise<AktionspreisResult> {
 
         const smallNote = middleTd.find("small").text().replace(/\s+/g, " ").trim();
         const fullText = `${retailerHint} Monster Energy ${page.defaultMl} ml ${middleText} ${smallNote}`;
-        const pricing = detectAppPricing(fullText, retailerId, price, false);
         const { packSize } = detectPackAndVolume(smallNote || middleText);
         const canVolumeMl = page.defaultMl;
 
@@ -148,6 +147,7 @@ export async function fetchAktionspreisData(): Promise<AktionspreisResult> {
           ? Math.round(price * packSize * 100) / 100
           : price;
         const effectivePack = isMultiPackPerCan ? packSize : 1;
+        const pricing = detectAppPricing(fullText, retailerId, totalPackPrice, false, effectivePack);
 
         const { flavorSlugs, productLine } = detectFlavorsAndLine(fullText);
 
@@ -187,9 +187,8 @@ export async function fetchAktionspreisData(): Promise<AktionspreisResult> {
           flavorSlugs,
           packSize: effectivePack,
           canVolumeMl,
-          regularSalePrice:
-            pricing.regularSalePrice != null ? totalPackPrice : null,
-          appPrice: pricing.appPrice != null ? totalPackPrice : null,
+          regularSalePrice: pricing.regularSalePrice,
+          appPrice: pricing.appPrice,
           uvpPrice: Math.round((canVolumeMl === 553 ? 1.89 : 1.59) * effectivePack * 100) / 100,
           requiresApp: pricing.requiresApp,
           appName: pricing.appName,

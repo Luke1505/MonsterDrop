@@ -82,13 +82,32 @@ export function isMonsterEnergyProduct(title: string, description = ""): boolean
   return positiveSignals.some((sig) => combined.includes(sig));
 }
 
-export function detectRetailerId(rawName: string): string {
+export const MIN_PLAUSIBLE_PRICE_PER_CAN = 0.45;
+
+export function detectRetailerId(rawName: string, contextText = ""): string {
   const n = rawName.toLowerCase().trim();
-  if (n.includes("rewe")) return "rewe";
+  if (
+    n.includes("rewe") ||
+    n.includes("nahkauf") ||
+    n.includes("kaufpark") ||
+    n.includes("akzenta")
+  ) {
+    return "rewe";
+  }
   if (n.includes("penny")) return "penny";
   if (n.includes("lidl")) return "lidl";
   if (n.includes("kaufland")) return "kaufland";
-  if (n.includes("edeka") || n.includes("e-center") || n.includes("ecenter") || n.includes("marktkauf") || n.includes("np-markt")) {
+  if (
+    n.includes("edeka") ||
+    n.includes("e-center") ||
+    n.includes("ecenter") ||
+    n.includes("marktkauf") ||
+    n.includes("np-markt") ||
+    n.includes("np markt") ||
+    n.includes("nah & gut") ||
+    n.includes("nah und gut") ||
+    n.includes("diska")
+  ) {
     return "edeka";
   }
   if (n.includes("netto")) return "netto";
@@ -107,6 +126,18 @@ export function detectRetailerId(rawName: string): string {
   if (n === "action" || n.includes("action ")) return "action";
   if (n.includes("jawoll")) return "jawoll";
   if (n.includes("zimmermann")) return "zimmermann";
+
+  // Fallback: infer chain if a partner market uses a chain-specific loyalty program
+  if (contextText) {
+    const ctx = contextText.toLowerCase();
+    if (/rewe\s*(app|bonus)/i.test(ctx)) return "rewe";
+    if (/penny\s*app/i.test(ctx)) return "penny";
+    if (/lidl\s*plus/i.test(ctx)) return "lidl";
+    if (/kaufland\s*card|k-card/i.test(ctx)) return "kaufland";
+    if (/edeka\s*app/i.test(ctx)) return "edeka";
+    if (/netto\s*app/i.test(ctx)) return "netto";
+  }
+
   return "other";
 }
 
@@ -131,11 +162,15 @@ const APP_PATTERNS: Array<{ regex: RegExp; appName?: string }> = [
   { regex: /nur\s+mit\s+app|mit\s+app|app[\s-]?preis|app[\s-]?coupon|kundenkarte|vorteilskarte|bonus[\s-]?app/i },
 ];
 
+const BONUS_OR_DISCOUNT_KEYWORDS =
+  /(?:rewe\s*)?(?:bonus(?:-?guthaben)?|guthaben|cashback|rabatt|sofortrabatt|sparen|ersparnis|günstiger|abzug|weniger|zurück)/i;
+
 export function detectAppPricing(
   text: string,
   retailerId: string,
   primaryPrice: number,
-  apiRequiresLoyalty = false
+  apiRequiresLoyalty = false,
+  packSize = 1
 ): {
   regularSalePrice: number | null;
   appPrice: number | null;
@@ -143,6 +178,7 @@ export function detectAppPricing(
   appName: string | null;
   appCondition: string | null;
 } {
+  const minPlausiblePrice = MIN_PLAUSIBLE_PRICE_PER_CAN * Math.max(1, packSize);
   let detectedAppName: string | null = null;
   let matchedAppText = apiRequiresLoyalty;
 
@@ -160,14 +196,69 @@ export function detectAppPricing(
     detectedAppName = getDefaultAppNameForRetailer(retailerId) ?? "Händler-App";
   }
 
-  // Try to detect dual prices inside text, e.g. "ohne App 0,99 €" or "mit App 0,79 €"
-  const ohneAppMatch = text.match(/ohne\s+(?:app|karte|lidl\s*plus|kaufland\s*card)[^\d]{0,16}(\d+[.,]\d{2})/i);
-  const mitAppMatch = text.match(/mit\s+(?:der\s+)?(?:app|lidl\s*plus|rewe\s*app|penny\s*app|kaufland\s*card|edeka\s*app|netto\s*app|coupon)[^\d]{0,18}(\d+[.,]\d{2})/i);
+  // 1. Detect cashback / bonus / discount amounts BEFORE direct app prices, e.g.:
+  //    "HINWEIS: MIT APP 0,10 € REWE BONUS" or "0,10 € Bonus-Guthaben mit REWE App"
+  //    These are subtracted from primaryPrice, NEVER used as the absolute price!
+  const bonusMatch =
+    text.match(
+      /mit\s+(?:der\s+)?(?:app|lidl\s*plus|rewe\s*(?:app|bonus)|penny\s*app|kaufland\s*card|edeka\s*app|netto\s*app|coupon)[^\d]{0,16}(\d+[.,]\d{2})\s*€?\s*(?:rewe\s*)?(?:bonus(?:-?guthaben)?|guthaben|cashback|rabatt|sofortrabatt|sparen|ersparnis|günstiger|abzug|weniger|zurück)/i
+    ) ||
+    (matchedAppText
+      ? text.match(
+          /(\d+[.,]\d{2})\s*€?\s*(?:rewe\s*)?(?:bonus(?:-?guthaben)?|guthaben|cashback|rabatt|sofortrabatt|sparen|ersparnis|günstiger|abzug|weniger|zurück)/i
+        )
+      : null);
 
-  if (ohneAppMatch && mitAppMatch) {
+  if (bonusMatch && !apiRequiresLoyalty) {
+    const bonusAmount = parseDePrice(bonusMatch[1]);
+    if (bonusAmount && bonusAmount > 0 && bonusAmount < primaryPrice) {
+      const effectiveApp = Math.round((primaryPrice - bonusAmount) * 100) / 100;
+      if (effectiveApp >= minPlausiblePrice) {
+        const isReweBonus = /rewe\s*bonus/i.test(text) || retailerId === "rewe";
+        const bonusLabel = isReweBonus ? "REWE Bonus" : "App-Bonus";
+        const bonusStr = bonusAmount.toFixed(2).replace(".", ",");
+        const effStr = effectiveApp.toFixed(2).replace(".", ",");
+        return {
+          regularSalePrice: primaryPrice,
+          appPrice: effectiveApp,
+          requiresApp: false,
+          appName: detectedAppName ?? getDefaultAppNameForRetailer(retailerId) ?? "Händler-App",
+          appCondition: `${bonusStr} € ${bonusLabel} (effektiv ${effStr} €)`,
+        };
+      }
+    }
+    // Bonus mention couldn't be converted cleanly -> keep safe regular sale price
+    return {
+      regularSalePrice: primaryPrice,
+      appPrice: null,
+      requiresApp: false,
+      appName: null,
+      appCondition: null,
+    };
+  }
+
+  // 2. Try to detect dual prices inside text, e.g. "ohne App 0,99 €" or "mit App 0,79 €"
+  const ohneAppMatch = text.match(
+    /ohne\s+(?:app|karte|lidl\s*plus|kaufland\s*card)[^\d]{0,16}(\d+[.,]\d{2})(?!\s*€?\s*pfand)/i
+  );
+  const mitAppMatch = text.match(
+    /mit\s+(?:der\s+)?(?:app|lidl\s*plus|rewe\s*app|penny\s*app|kaufland\s*card|edeka\s*app|netto\s*app|coupon)[^\d]{0,18}(\d+[.,]\d{2})(?!\s*€?\s*pfand)/i
+  );
+
+  // Guard: if text right after mitAppMatch is a bonus/cashback/discount word, don't treat it as an absolute price
+  const mitAppAfter =
+    mitAppMatch && mitAppMatch.index != null
+      ? text.slice(
+          mitAppMatch.index + mitAppMatch[0].length,
+          mitAppMatch.index + mitAppMatch[0].length + 28
+        )
+      : "";
+  const mitAppIsDiscount = BONUS_OR_DISCOUNT_KEYWORDS.test(mitAppAfter);
+
+  if (ohneAppMatch && mitAppMatch && !mitAppIsDiscount) {
     const reg = parseDePrice(ohneAppMatch[1]);
     const app = parseDePrice(mitAppMatch[1]);
-    if (reg && app) {
+    if (reg && app && reg >= minPlausiblePrice && app >= minPlausiblePrice) {
       return {
         regularSalePrice: reg,
         appPrice: app,
@@ -180,7 +271,7 @@ export function detectAppPricing(
 
   if (ohneAppMatch && matchedAppText) {
     const reg = parseDePrice(ohneAppMatch[1]);
-    if (reg && reg > primaryPrice) {
+    if (reg && reg > primaryPrice && primaryPrice >= minPlausiblePrice) {
       return {
         regularSalePrice: reg,
         appPrice: primaryPrice,
@@ -191,9 +282,9 @@ export function detectAppPricing(
     }
   }
 
-  if (mitAppMatch && !apiRequiresLoyalty) {
+  if (mitAppMatch && !mitAppIsDiscount && !apiRequiresLoyalty) {
     const app = parseDePrice(mitAppMatch[1]);
-    if (app && app < primaryPrice) {
+    if (app && app < primaryPrice && app >= minPlausiblePrice) {
       return {
         regularSalePrice: primaryPrice,
         appPrice: app,

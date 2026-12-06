@@ -1,5 +1,6 @@
 import * as cheerio from "cheerio";
 import {
+  MIN_PLAUSIBLE_PRICE_PER_CAN,
   detectAppPricing,
   detectFlavorsAndLine,
   detectPackAndVolume,
@@ -101,7 +102,6 @@ export async function fetchKaufdaDeals(): Promise<ScrapedDeal[]> {
 
       if (!isMonsterEnergyProduct(title, description)) continue;
 
-      const retailerId = detectRetailerId(item.publisherName || "");
       const conditionTexts = (item.prices?.conditions || [])
         .map((c) => c.other || c.text || c.label || "")
         .filter(Boolean);
@@ -113,11 +113,13 @@ export async function fetchKaufdaDeals(): Promise<ScrapedDeal[]> {
         .join(" · ");
 
       const fullText = `${title} ${description} ${conditionStr}`;
-      const pricing = detectAppPricing(fullText, retailerId, price, false);
+      const retailerId = detectRetailerId(item.publisherName || "", fullText);
       const { packSize, canVolumeMl } = detectPackAndVolume(fullText);
 
       const perCan = price / packSize;
-      if (perCan < 0.35 || perCan > 3.99) continue;
+      if (perCan < MIN_PLAUSIBLE_PRICE_PER_CAN || perCan > 3.99) continue;
+
+      const pricing = detectAppPricing(fullText, retailerId, price, false, packSize);
 
       const { flavorSlugs, productLine } = detectFlavorsAndLine(fullText);
       const validFrom = toBerlinIsoDate(item.validFrom, 0);

@@ -134,6 +134,40 @@ describe("German grocery NLP parser", () => {
     assert.equal(dual.regularSalePrice, 0.99);
     assert.equal(dual.appPrice, 0.75);
     assert.equal(dual.appName, "Lidl Plus");
+
+    // Real-world Marktguru REWE Bonus cashback must subtract 0.10 from 0.89 -> 0.79, NEVER 0.10!
+    const reweBonus = detectAppPricing(
+      "Monster Energy Drink HINWEIS: MIT APP 0,10 € REWE BONUS versch. Sorten, je 0,5-l-Dose zzgl. 0.25 Pfand",
+      "rewe",
+      0.89,
+      false
+    );
+    assert.equal(reweBonus.requiresApp, false);
+    assert.equal(reweBonus.regularSalePrice, 0.89);
+    assert.equal(reweBonus.appPrice, 0.79);
+    assert.equal(reweBonus.appName, "REWE App");
+    assert.match(reweBonus.appCondition || "", /0,10 € REWE Bonus/i);
+
+    // Real-world Marktguru PENNY App direct price must remain 0.88 (vs 0.99 regular)
+    const pennyDual = detectAppPricing(
+      "Monster Energy Drink HINWEIS: MIT PENNY APP 0.88 € Versch. Sorten, zzgl. 0.25 Pfand, je 0,5 l",
+      "penny",
+      0.99,
+      false
+    );
+    assert.equal(pennyDual.requiresApp, false);
+    assert.equal(pennyDual.regularSalePrice, 0.99);
+    assert.equal(pennyDual.appPrice, 0.88);
+    assert.equal(pennyDual.appName, "PENNY App");
+
+    // Never misread 0,25 € Pfand as an app price
+    const pfandTrap = detectAppPricing(
+      "Mit REWE App zzgl. 0,25 € Pfand",
+      "rewe",
+      0.89,
+      false
+    );
+    assert.notEqual(pfandTrap.appPrice, 0.25);
   });
 
   it("parses multipacks, Mega 553ml, retailers, and Berlin UTC rollover dates", () => {
@@ -146,10 +180,17 @@ describe("German grocery NLP parser", () => {
       canVolumeMl: 553,
     });
     assert.equal(detectRetailerId("REWE Center"), "rewe");
+    assert.equal(detectRetailerId("nahkauf"), "rewe");
+    assert.equal(detectRetailerId("Ihr Kaufpark"), "rewe");
+    assert.equal(
+      detectRetailerId("Unbekannter Markt", "HINWEIS: MIT APP 0,10 € REWE BONUS"),
+      "rewe"
+    );
     assert.equal(detectRetailerId("trinkgut"), "trinkgut");
 
     // 23:00 UTC in winter is 00:00 next day in Europe/Berlin (CET UTC+1)
     assert.equal(toBerlinIsoDate("2026-12-06T23:00:00.000+0000"), "2026-12-07");
+    assert.equal(toBerlinIsoDate("2026-12-06T23:00:00Z"), "2026-12-07");
   });
 });
 
