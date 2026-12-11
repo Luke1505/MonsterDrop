@@ -56,6 +56,57 @@ function getBestPerCan(d: EnrichedDealDTO): number {
   return Math.min(...prices) / pack;
 }
 
+function isoDaysDiff(a: string, b: string): number {
+  const ma = Date.parse(`${a}T12:00:00Z`);
+  const mb = Date.parse(`${b}T12:00:00Z`);
+  if (Number.isNaN(ma) || Number.isNaN(mb)) return 999;
+  return Math.round((ma - mb) / 86_400_000);
+}
+
+/**
+ * kaufDA only provides the full brochure's Mon–Sat validity window, even for
+ * mid-week offers (e.g. Lidl/PENNY "Ab Do. 10.12. bis Sa. 12.12.").
+ * Marktguru provides exact per-offer validity timestamps, and Aktionspreis
+ * provides explicit future start dates ("in X Tagen").
+ * When merging a brochure-wide source with a more specific offer-level source,
+ * keep the narrower/later offer start date (and conservative end date).
+ */
+function resolveMergedValidity(
+  base: Pick<EnrichedDealDTO, "source" | "validFrom" | "validTo">,
+  candidate: Pick<EnrichedDealDTO, "source" | "validFrom" | "validTo">,
+  todayStr: string
+): { validFrom: string; validTo: string } {
+  if (base.source === "community") {
+    return { validFrom: base.validFrom, validTo: base.validTo };
+  }
+
+  let validFrom = base.validFrom;
+  let validTo = base.validTo;
+
+  const candidateHasExactOfferStart =
+    candidate.source === "marktguru" ||
+    (candidate.source === "aktionspreis" && candidate.validFrom > todayStr);
+
+  if (
+    base.source === "kaufda" &&
+    candidateHasExactOfferStart &&
+    candidate.validFrom > validFrom &&
+    candidate.validFrom <= validTo
+  ) {
+    validFrom = candidate.validFrom;
+  }
+
+  if (
+    Math.abs(isoDaysDiff(validTo, candidate.validTo)) <= 1 &&
+    candidate.validTo < validTo &&
+    candidate.validTo >= validFrom
+  ) {
+    validTo = candidate.validTo;
+  }
+
+  return { validFrom, validTo };
+}
+
 /**
  * Deduplicates deals cleanly so the user NEVER sees awkward duplicate rows
  * for the same supermarket:
@@ -63,11 +114,12 @@ function getBestPerCan(d: EnrichedDealDTO): number {
  *    - If one row is regular-only and the other is app-only, merge them into
  *      ONE dual-price row (regularSalePrice + appPrice)!
  *    - If both are from different sources (e.g. Marktguru 8,89€ vs Aktionspreis 8,80€
- *      or two nearby PLZs), merge into the higher-priority source (community > marktguru > aktionspreis).
- * 2) Same retailer + same time bucket + nearly identical per-can price (within €0.04):
- *    - Also merge so rounding or 10er-Pack vs single-can label diffs don't create duplicates.
+ *      or two nearby PLZs), merge into the higher-priority source (community > kaufda > marktguru > aktionspreis).
+ * 2) Same retailer + same weekly flyer end date (within 1 day) + same pack/price:
+ *    - Merge even when kaufDA reports Monday (brochure start) and Marktguru reports Thursday (offer start),
+ *      keeping Marktguru's exact mid-week start date!
  */
-function deduplicateDeals(
+export function deduplicateDeals(
   items: EnrichedDealDTO[],
   todayStr: string,
   appMode: AppMode,
@@ -85,18 +137,31 @@ function deduplicateDeals(
   for (const candidate of sorted) {
     const candBucket = candidate.validFrom > todayStr ? "upcoming" : "today";
     const candPerCan = getBestPerCan(candidate);
+    const candRegPerCan =
+      candidate.regularSalePrice != null
+        ? candidate.regularSalePrice / Math.max(1, candidate.packSize || 1)
+        : null;
 
     const matchIndex = merged.findIndex((existing) => {
       if (existing.retailerId !== candidate.retailerId) return false;
       const existBucket = existing.validFrom > todayStr ? "upcoming" : "today";
       const existPerCan = getBestPerCan(existing);
+      const existRegPerCan =
+        existing.regularSalePrice != null
+          ? existing.regularSalePrice / Math.max(1, existing.packSize || 1)
+          : null;
+      const samePrice =
+        Math.abs(existPerCan - candPerCan) <= 0.04 ||
+        (existRegPerCan != null &&
+          candRegPerCan != null &&
+          Math.abs(existRegPerCan - candRegPerCan) <= 0.04);
 
-      // Same retailer + exact same end date (same weekly flyer) + same pack/price -> always merge
-      // even if one provider starts Monday and another starts Thursday!
+      // Same retailer + same weekly flyer end date (within 1 day) + same pack/price -> always merge
+      // even if kaufDA starts Monday and Marktguru starts Thursday!
       if (
-        existing.validTo === candidate.validTo &&
+        Math.abs(isoDaysDiff(existing.validTo, candidate.validTo)) <= 1 &&
         existing.packSize === candidate.packSize &&
-        Math.abs(existPerCan - candPerCan) <= 0.04
+        samePrice
       ) {
         return true;
       }
@@ -109,7 +174,7 @@ function deduplicateDeals(
       }
 
       // Different pack size label, but virtually the same per-can price (within 4 cents) -> duplicate!
-      if (Math.abs(existPerCan - candPerCan) <= 0.04) {
+      if (samePrice) {
         return true;
       }
 
@@ -151,6 +216,7 @@ function deduplicateDeals(
     }
 
     const requiresApp = regularSalePrice == null && appPrice != null;
+    const { validFrom, validTo } = resolveMergedValidity(base, candidate, todayStr);
     const updatedRow: EnrichedDealDTO = {
       ...base,
       regularSalePrice,
@@ -167,8 +233,8 @@ function deduplicateDeals(
           : candidate.description,
       flavorSlugs: mergeFlavorLists(base.flavorSlugs, candidate.flavorSlugs),
       plzScope: mergeScopes(base.plzScope, candidate.plzScope),
-      validFrom: base.validFrom,
-      validTo: base.validTo,
+      validFrom,
+      validTo,
       confirmations: Math.max(base.confirmations, candidate.confirmations),
       metrics: computeDealMetrics(
         {

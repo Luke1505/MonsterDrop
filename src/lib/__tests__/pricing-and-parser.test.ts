@@ -15,6 +15,8 @@ import {
   toBerlinIsoDate,
 } from "../scrapers/parser";
 import { maskAlertTarget } from "../alerts/privacy";
+import { deduplicateDeals } from "../deals-query";
+import type { EnrichedDealDTO } from "../../components/types";
 
 describe("pricing calculations", () => {
   it("computes dual pricing correctly for no_app vs with_app modes", () => {
@@ -220,5 +222,78 @@ describe("alert privacy masking", () => {
 
     const email = maskAlertTarget("email", "luke@example.com");
     assert.equal(email, "lu***@example.com");
+  });
+});
+
+describe("cross-source deal deduplication", () => {
+  it("prefers Marktguru's exact Thursday start date over kaufDA's brochure-wide Monday date", () => {
+    const lidlRetailer = {
+      id: "lidl",
+      name: "Lidl",
+      color: "#0050AA",
+      appName: "Lidl Plus",
+      region: "nationwide",
+      websiteUrl: "https://www.lidl.de",
+    };
+
+    const makeDeal = (overrides: Partial<EnrichedDealDTO>): EnrichedDealDTO => {
+      const base = {
+        id: "id-1",
+        retailerId: "lidl",
+        title: "Monster Energy Drink 0,5 l",
+        description: "Versch. Sorten",
+        productLine: "all",
+        flavorSlugs: ["all-varieties"],
+        packSize: 1,
+        canVolumeMl: 500,
+        regularSalePrice: 0.75,
+        appPrice: null,
+        uvpPrice: 1.59,
+        requiresApp: false,
+        appName: null,
+        appCondition: null,
+        pfandPerCan: 0.25,
+        plzScope: "DE",
+        validFrom: "2026-12-07",
+        validTo: "2026-12-12",
+        source: "kaufda",
+        externalId: "kd-1",
+        sourceUrl: "https://www.kaufda.de/webapp/viewer/1?page=74",
+        imageUrl: "https://example.com/lidl.jpg",
+        confirmations: 0,
+        reports: 0,
+        submittedBy: null,
+        isActive: true,
+        createdAt: "2026-12-06T20:00:00Z",
+        updatedAt: "2026-12-06T20:00:00Z",
+        retailer: lidlRetailer,
+        ...overrides,
+      };
+      return {
+        ...base,
+        metrics: computeDealMetrics(base, { appMode: "all" }),
+      };
+    };
+
+    const kaufdaLidl = makeDeal({
+      id: "kaufda-lidl",
+      source: "kaufda",
+      validFrom: "2026-12-07", // brochure Monday
+      validTo: "2026-12-12",
+    });
+
+    const marktguruLidl = makeDeal({
+      id: "marktguru-lidl",
+      source: "marktguru",
+      validFrom: "2026-12-10", // actual offer Thursday!
+      validTo: "2026-12-12",
+      imageUrl: null,
+    });
+
+    const merged = deduplicateDeals([kaufdaLidl, marktguruLidl], "2026-12-07", "all", []);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].validFrom, "2026-12-10");
+    assert.equal(merged[0].validTo, "2026-12-12");
+    assert.equal(merged[0].imageUrl, "https://example.com/lidl.jpg");
   });
 });
